@@ -62,9 +62,16 @@ def record_decision(run: Path, gate: str, decision: str, by: str, reason: str) -
     elif gate == "release":
         state["status"] = "READY_FOR_HUMAN_MERGE" if decision in PASSED else "RELEASE_BLOCKED"
 
-    # Keep every decision so a REJECTED -> APPROVED sequence stays auditable.
-    state.setdefault("decision_log", []).append(evidence)
+    state["decision_log"] = state.get("decision_log", [])
+    state["decision_log"].append(evidence)
     state_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    if gate == "release" and (run / "factory-run.json").is_file():
+        run_json_path = run / "factory-run.json"
+        run_json = json.loads(run_json_path.read_text(encoding="utf-8"))
+        run_json["status"] = state["status"]
+        run_json.setdefault("human_gates", {})["release_manager"] = decision
+        run_json["decision_log"] = state["decision_log"]
+        run_json_path.write_text(json.dumps(run_json, indent=2), encoding="utf-8")
     path = run / f"human-{gate}-decision.json"
     path.write_text(json.dumps(evidence, indent=2), encoding="utf-8")
     return path

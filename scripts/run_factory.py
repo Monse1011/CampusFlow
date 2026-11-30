@@ -31,12 +31,14 @@ from factory_app.agents import (  # noqa: E402
     GEMINI_MODEL,
     build_gemini_model,
     coder_agent,
+    evidence_agent,
     intake_agent,
     planner_agent,
     reviewer_agent,
     security_agent,
     test_analyst_agent,
 )
+from factory_app.evidence import consolidate_evidence  # noqa: E402
 from factory_app.security_scans import run_all_security_scans  # noqa: E402
 from factory_app.verification_gate import (  # noqa: E402
     capture_baseline_snapshot,
@@ -102,7 +104,15 @@ def next_stage(run: Path, state: dict) -> str:
         return "review"
     if gates["review"] not in PASSED:
         return "await_review"
-    return "ready_for_evidence"
+    if not (
+        (run / "12-evidence-summary.md").is_file()
+        and (run / "traceability.md").is_file()
+        and (run / "factory-run.json").is_file()
+    ):
+        return "evidence"
+    if gates["release"] not in PASSED:
+        return "await_release"
+    return "done"
 
 
 def last_reason(state: dict, gate: str) -> str:
@@ -421,6 +431,31 @@ def stage_rereview(run: Path, state: dict) -> None:
     state["status"] = "AWAITING_REVIEW_DECISION"
 
 
+def stage_evidence(run: Path, state: dict) -> None:
+    review_txt = (
+        (run / "11-rereview.md").read_text(encoding="utf-8")
+        if (run / "11-rereview.md").is_file()
+        else (run / "06-review-report.md").read_text(encoding="utf-8")
+    )
+    sec_txt = (run / "07-security-report.md").read_text(encoding="utf-8")
+    ver_txt = (
+        (run / "10-reverification.txt").read_text(encoding="utf-8")
+        if (run / "10-reverification.txt").is_file()
+        else (run / "05-verification.txt").read_text(encoding="utf-8")
+    )
+    message = (
+        f"Consolidate evidence for {state['change_id']} without inventing missing data.\n"
+        f"Verification:\n{ver_txt[-2500:]}\n"
+        f"Review:\n{review_txt[:3000]}\n"
+        f"Security:\n{sec_txt[:3000]}\n"
+        f"Human decisions:\n{(run / '08-human-review-decisions.md').read_text(encoding='utf-8')}"
+    )
+    agent_summary, calls, used_model = asyncio.run(run_agent(evidence_agent, message, {}))
+    save_trace(run, evidence_agent.name, calls, used_model)
+    consolidate_evidence(run, state, agent_summary=agent_summary, root=ROOT)
+    state["status"] = "AWAITING_RELEASE_DECISION"
+
+
 MESSAGES = {
     "await_requirements": "Waiting for the Product Owner: read 01-intake-report.md and run "
     "approve_gate.py <CR> requirements <DECISION> <name> <reason>",
@@ -428,8 +463,10 @@ MESSAGES = {
     "approve_gate.py <CR> plan <DECISION> <name> <reason>",
     "await_review": "Waiting for the Human Reviewer: read 06-review-report.md and "
     "07-security-report.md, then run decide_findings.py",
+    "await_release": "Waiting for the Release Manager: inspect 12-evidence-summary.md, "
+    "traceability.md, and factory-run.json, then run approve_gate.py <CR> release ...",
     "await_human_intervention": "Verification failed repeatedly; human intervention required.",
-    "ready_for_evidence": "Review approved. Next stage: Evidence consolidation (Fase 2).",
+    "done": "READY_FOR_HUMAN_MERGE (final git merge remains strictly human).",
 }
 STAGES = {
     "intake": stage_intake,
@@ -441,6 +478,7 @@ STAGES = {
     "coder_fix": stage_coder_fix,
     "reverify": stage_reverify,
     "rereview": stage_rereview,
+    "evidence": stage_evidence,
 }
 
 

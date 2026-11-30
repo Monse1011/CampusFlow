@@ -41,6 +41,7 @@ WAITING_GATE = {
     "await_requirements": "requirements",
     "await_plan": "plan",
     "await_review": "review",
+    "await_release": "release",
 }
 STAGE_LABELS = {
     "intake": "Ejecutar Intake Agent",
@@ -52,6 +53,7 @@ STAGE_LABELS = {
     "coder_fix": "Ejecutar Coder Fix",
     "reverify": "Ejecutar Re-verification",
     "rereview": "Ejecutar Re-review (Reviewer + Security)",
+    "evidence": "Consolidar Evidencia (EvidenceAgent + traceability)",
 }
 CR_ID = re.compile(r"^CR-[A-Za-z0-9-]+$")
 
@@ -123,7 +125,7 @@ def message_card(msg: str, error: bool) -> str:
 
 
 @app.get("/", response_class=HTMLResponse)
-def index() -> HTMLResponse:
+def index(msg: str = "", error: bool = False) -> HTMLResponse:
     rows = []
     for state_path in sorted(RUNS.glob("CR-*/factory-state.json")):
         state = json.loads(state_path.read_text(encoding="utf-8"))
@@ -133,11 +135,22 @@ def index() -> HTMLResponse:
             f"<td>{html.escape(state.get('status', ''))}</td></tr>"
         )
     table = "".join(rows) or "<tr><td colspan=2 class='muted'>Sin runs todavía.</td></tr>"
+    new_run_form = (
+        "<div class='card'><h2>Nuevo Run / CR Sorpresa (Defensa)</h2>"
+        "<form method='post' action='/new-run' onsubmit='busy(this)'>"
+        "<label for='cr_id'>ID del Change Request (p. ej. CR-006)</label>"
+        "<input type='text' id='cr_id' name='cr_id' placeholder='CR-006' required>"
+        "<label for='cr_body'>Contenido del Change Request (Markdown)</label>"
+        "<textarea id='cr_body' name='cr_body' "
+        "placeholder='# CR-006 — ...' required></textarea>"
+        "<button>Crear Run</button></form></div>"
+    )
     return page(
         "CampusFlow Factory",
         "<h1>CampusFlow Factory</h1><p class='muted'>Runs en <code>runs/</code></p>"
+        f"{message_card(msg, error)}"
         f"<div class='card'><table><tr><th>Change Request</th><th>Estado</th></tr>"
-        f"{table}</table></div>",
+        f"{table}</table></div>{new_run_form}",
     )
 
 
@@ -243,11 +256,14 @@ def run_view(cr: str, msg: str = "", error: bool = False) -> HTMLResponse:
             f"<textarea id='reason' name='reason' required></textarea>"
             f"<button>Registrar decisión</button></form></div>"
         )
-    else:
+    elif stage == "done":
         action = (
-            "<div class='card muted'>Revisión aprobada. "
-            "Siguiente etapa: Consolidación de Evidencia (Fase 2).</div>"
+            "<div class='card'><h2>✅ READY FOR HUMAN MERGE</h2>"
+            "<p class='muted'>Evidencia consolidada y Gate 3 aprobado por Release Manager. "
+            "El merge final en Git es exclusivamente humano.</p></div>"
         )
+    else:
+        action = f"<div class='card muted'>Estado actual: {html.escape(stage)}</div>"
 
     log = "".join(
         f"<tr><td>{html.escape(d['recorded_at'][:16].replace('T', ' '))}</td>"
@@ -335,6 +351,29 @@ async def review_decisions(cr: str, request: Request) -> RedirectResponse:
     except SystemExit as rule:
         return back(cr, str(rule), True)
     return back(cr, f"Decisiones de Gate 2 registradas por {by}.", False)
+
+
+@app.post("/new-run")
+def create_new_run(cr_id: str = Form(...), cr_body: str = Form(...)) -> RedirectResponse:
+    cid = cr_id.strip().upper()
+    if not CR_ID.match(cid):
+        return RedirectResponse("/?msg=ID+inv%C3%A1lido&error=true", status_code=303)
+    run = RUNS / cid
+    if run.exists():
+        return RedirectResponse(f"/?msg={quote(cid)}+ya+existe&error=true", status_code=303)
+    run.mkdir(parents=True, exist_ok=True)
+    (run / "00-change-request.md").write_text(cr_body.strip() + "\n", encoding="utf-8")
+    init_state = {
+        "change_id": cid,
+        "status": "INTAKE_PENDING",
+        "human_gates": dict.fromkeys(["requirements", "plan", "review", "release"], "PENDING"),
+        "verification": "NOT_RUN",
+        "review": "NOT_RUN",
+        "security": "NOT_RUN",
+        "iterations": 0,
+    }
+    (run / "factory-state.json").write_text(json.dumps(init_state, indent=2), encoding="utf-8")
+    return RedirectResponse(f"/runs/{quote(cid)}", status_code=303)
 
 
 @app.post("/runs/{cr}/next")

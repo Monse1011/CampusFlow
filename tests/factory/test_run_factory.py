@@ -83,7 +83,15 @@ def test_review_gate_and_fix_loop_transitions(run):
 
     st["fix_phase"] = "done"
     st["human_gates"]["review"] = "APPROVED"
-    assert next_stage(run, st) == "ready_for_evidence"
+    assert next_stage(run, st) == "evidence"
+
+    (run / "12-evidence-summary.md").write_text("ok")
+    (run / "traceability.md").write_text("ok")
+    (run / "factory-run.json").write_text("{}")
+    assert next_stage(run, st) == "await_release"
+
+    st["human_gates"]["release"] = "APPROVED"
+    assert next_stage(run, st) == "done"
 
 
 def test_status_parsers_fail_safe():
