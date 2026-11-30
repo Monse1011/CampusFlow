@@ -1,0 +1,156 @@
+{
+  "change_id": "CR-004",
+  "status": "READY_FOR_HUMAN_MERGE",
+  "base_commit": "8e65209",
+  "models_used": [
+    "gemini-3.1-flash-lite-preview",
+    "gemini-3.5-flash-lite"
+  ],
+  "context_tool_calls": 66,
+  "requirements": "MODIFIED",
+  "plan": "APPROVED",
+  "implementation": "COMPLETE",
+  "test_analysis": "COMPLETE",
+  "changed_files": [
+    "campusflow/api.py",
+    "campusflow/repository.py",
+    "campusflow/service.py",
+    "tests/product/test_cr_004_csv_export.py",
+    "tests/product/test_cr_004_gaps.py"
+  ],
+  "verification": {
+    "status": "PASS",
+    "tests": 69,
+    "passed": 69,
+    "failed": 0,
+    "xfailed": 0,
+    "lint": "PASS",
+    "secret_scan": "PASS",
+    "tamper_errors": [],
+    "report_file": "10-reverification.txt"
+  },
+  "review": {
+    "status": "PASS",
+    "must_fix": 0,
+    "should_fix": 0
+  },
+  "security": {
+    "status": "PASS",
+    "high": 0,
+    "medium": 0
+  },
+  "iterations": 2,
+  "verify_retries": 0,
+  "human_interventions": 4,
+  "evidence": {
+    "status": "CONSOLIDATED",
+    "summary": "12-evidence-summary.md",
+    "traceability": "traceability.md",
+    "run_summary": "factory-run.json"
+  },
+  "human_gates": {
+    "product_owner": "MODIFIED",
+    "tech_lead": "APPROVED",
+    "reviewer": "APPROVED",
+    "release_manager": "APPROVED"
+  },
+  "artifacts": [
+    "00-change-request.md",
+    "01-intake-report.md",
+    "02-plan.md",
+    "04-coder-report.md",
+    "04-git.diff",
+    "04b-test-analysis.md",
+    "05-verification.txt",
+    "06-review-report.md",
+    "07-security-report.md",
+    "07-security-scans.json",
+    "08-human-review-decisions.md",
+    "09-fix-report.md",
+    "10-reverification.txt",
+    "11-rereview.md",
+    "12-evidence-summary.md",
+    "context-trace.json",
+    "cr_004_consolidated_evidence.md",
+    "factory-run.json",
+    "factory-state.json",
+    "human-plan-decision.json",
+    "human-requirements-decision.json",
+    "human-review-decision.json",
+    "traceability.md"
+  ],
+  "decision_log": [
+    {
+      "change_id": "CR-004",
+      "gate": "requirements",
+      "decision": "MODIFIED",
+      "reason": "Exportar solo registros ACTIVE en CSV con columnas estrictas event_id,user_id (sin datos extra ni secretos). Evento inexistente -> EventNotFoundError (404); sin registros activos -> solo header; autorizacion en CampusFlowService.export_registrations_csv(event_id, actor_id, actor_role='STUDENT') solo para owner o ADMIN (403 si no autorizado). Usar csv.writer + io.StringIO (comas/comillas/saltos de linea) y mitigar CSV formula injection (=,+,-,@) con prefijo de comilla simple. Endpoint GET /events/{event_id}/registrations/export (media_type text/csv).",
+      "recorded_by": "Monserrat",
+      "role": "Product Owner",
+      "recorded_at": "2026-11-30T20:35:43.255633+00:00"
+    },
+    {
+      "change_id": "CR-004",
+      "gate": "plan",
+      "decision": "APPROVED",
+      "reason": "Plan TASK-01..TASK-03 cubre exportacion CSV solo ACTIVE, autorizacion en Service, csv.writer + mitigacion formula injection y tests en test_cr_004_csv_export.py.",
+      "recorded_by": "Ashley",
+      "role": "Tech Lead",
+      "recorded_at": "2026-11-30T20:36:36.358075+00:00"
+    },
+    {
+      "change_id": "CR-004",
+      "gate": "review",
+      "decision": "MODIFIED",
+      "reason": "SEC-01=MODIFIED; SEC-02=DEFERRED; SEC-03=DEFERRED",
+      "recorded_by": "Osmar",
+      "role": "Human Reviewer",
+      "recorded_at": "2026-11-30T20:41:32.080555+00:00",
+      "finding_decisions": [
+        {
+          "id": "SEC-01",
+          "source": "security",
+          "severity": "LOW",
+          "decision": "MODIFIED",
+          "reason": "Agregar prefijos '\\t' y '\\r' a CSV formula injection en campusflow/service.py y restaurar exports __all__ (CampusFlowService, SQLiteCampusFlowRepository) en campusflow/__init__.py que se vaciaron fuera de alcance.",
+          "summary": "(Low / Informational): CSV Formula Injection Mitigation"
+        },
+        {
+          "id": "SEC-02",
+          "source": "security",
+          "severity": "HIGH",
+          "decision": "DEFERRED",
+          "reason": "Autorizacion en Service verificada.",
+          "summary": "(Secure): Authorization & IDOR Controls in Service Layer"
+        },
+        {
+          "id": "SEC-03",
+          "source": "security",
+          "severity": "HIGH",
+          "decision": "DEFERRED",
+          "reason": "Queries parametrizados verificados.",
+          "summary": "(Secure): SQL Injection Prevention"
+        }
+      ]
+    },
+    {
+      "change_id": "CR-004",
+      "gate": "review",
+      "decision": "APPROVED",
+      "reason": "Re-verification PASS (69 passed) y Re-review PASS tras restaurar campusflow/__init__.py; sin findings bloqueantes.",
+      "recorded_by": "Osmar",
+      "role": "Human Reviewer",
+      "recorded_at": "2026-11-30T20:42:42.874241+00:00",
+      "finding_decisions": []
+    },
+    {
+      "change_id": "CR-004",
+      "gate": "release",
+      "decision": "APPROVED",
+      "reason": "CR-004 verificado (69 passed) tras ciclo fix->reverify->rereview, traceability.md y factory-run.json consolidados. READY FOR HUMAN MERGE.",
+      "recorded_by": "Monserrat",
+      "role": "Release Manager",
+      "recorded_at": "2026-11-30T20:42:46.964714+00:00"
+    }
+  ]
+}

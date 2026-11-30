@@ -1,0 +1,157 @@
+{
+  "change_id": "CR-004",
+  "created_at": "2026-11-30T20:33:01.755882+00:00",
+  "status": "READY_FOR_HUMAN_MERGE",
+  "human_gates": {
+    "requirements": "MODIFIED",
+    "plan": "APPROVED",
+    "review": "APPROVED",
+    "release": "APPROVED"
+  },
+  "verification": {
+    "status": "PASS",
+    "tests": 69,
+    "passed": 69,
+    "failed": 0,
+    "xfailed": 0,
+    "lint": "PASS",
+    "secret_scan": "PASS",
+    "tamper_errors": [],
+    "report_file": "10-reverification.txt"
+  },
+  "review": {
+    "status": "PASS"
+  },
+  "security": {
+    "status": "PASS",
+    "high": 0,
+    "medium": 0
+  },
+  "iterations": 2,
+  "intake": "PROCEED",
+  "decision_log": [
+    {
+      "change_id": "CR-004",
+      "gate": "requirements",
+      "decision": "MODIFIED",
+      "reason": "Exportar solo registros ACTIVE en CSV con columnas estrictas event_id,user_id (sin datos extra ni secretos). Evento inexistente -> EventNotFoundError (404); sin registros activos -> solo header; autorizacion en CampusFlowService.export_registrations_csv(event_id, actor_id, actor_role='STUDENT') solo para owner o ADMIN (403 si no autorizado). Usar csv.writer + io.StringIO (comas/comillas/saltos de linea) y mitigar CSV formula injection (=,+,-,@) con prefijo de comilla simple. Endpoint GET /events/{event_id}/registrations/export (media_type text/csv).",
+      "recorded_by": "Monserrat",
+      "role": "Product Owner",
+      "recorded_at": "2026-11-30T20:35:43.255633+00:00"
+    },
+    {
+      "change_id": "CR-004",
+      "gate": "plan",
+      "decision": "APPROVED",
+      "reason": "Plan TASK-01..TASK-03 cubre exportacion CSV solo ACTIVE, autorizacion en Service, csv.writer + mitigacion formula injection y tests en test_cr_004_csv_export.py.",
+      "recorded_by": "Ashley",
+      "role": "Tech Lead",
+      "recorded_at": "2026-11-30T20:36:36.358075+00:00"
+    },
+    {
+      "change_id": "CR-004",
+      "gate": "review",
+      "decision": "MODIFIED",
+      "reason": "SEC-01=MODIFIED; SEC-02=DEFERRED; SEC-03=DEFERRED",
+      "recorded_by": "Osmar",
+      "role": "Human Reviewer",
+      "recorded_at": "2026-11-30T20:41:32.080555+00:00",
+      "finding_decisions": [
+        {
+          "id": "SEC-01",
+          "source": "security",
+          "severity": "LOW",
+          "decision": "MODIFIED",
+          "reason": "Agregar prefijos '\\t' y '\\r' a CSV formula injection en campusflow/service.py y restaurar exports __all__ (CampusFlowService, SQLiteCampusFlowRepository) en campusflow/__init__.py que se vaciaron fuera de alcance.",
+          "summary": "(Low / Informational): CSV Formula Injection Mitigation"
+        },
+        {
+          "id": "SEC-02",
+          "source": "security",
+          "severity": "HIGH",
+          "decision": "DEFERRED",
+          "reason": "Autorizacion en Service verificada.",
+          "summary": "(Secure): Authorization & IDOR Controls in Service Layer"
+        },
+        {
+          "id": "SEC-03",
+          "source": "security",
+          "severity": "HIGH",
+          "decision": "DEFERRED",
+          "reason": "Queries parametrizados verificados.",
+          "summary": "(Secure): SQL Injection Prevention"
+        }
+      ]
+    },
+    {
+      "change_id": "CR-004",
+      "gate": "review",
+      "decision": "APPROVED",
+      "reason": "Re-verification PASS (69 passed) y Re-review PASS tras restaurar campusflow/__init__.py; sin findings bloqueantes.",
+      "recorded_by": "Osmar",
+      "role": "Human Reviewer",
+      "recorded_at": "2026-11-30T20:42:42.874241+00:00",
+      "finding_decisions": []
+    },
+    {
+      "change_id": "CR-004",
+      "gate": "release",
+      "decision": "APPROVED",
+      "reason": "CR-004 verificado (69 passed) tras ciclo fix->reverify->rereview, traceability.md y factory-run.json consolidados. READY FOR HUMAN MERGE.",
+      "recorded_by": "Monserrat",
+      "role": "Release Manager",
+      "recorded_at": "2026-11-30T20:42:46.964714+00:00"
+    }
+  ],
+  "baseline_snapshot": {
+    "doc_hashes": {
+      "docs/REQUIREMENTS.md": "3bffeeb8a7401028fce4e5206fb62504fe4ba3b6f9e27870019e11996539d300",
+      "docs/SPEC.md": "a852ba8f93e2ba3077b388767fd66f5a537fdf28d35beb7b74435c1f31298033",
+      "docs/ARCHITECTURE.md": "773e559376d836ab456ea0a9ce7daf00108b55fbfabe1ec79b0b0701ba471ad1",
+      "AGENTS.md": "8cac000c96a6e8bd97668e263c56bea664fadfe004b15e23255ae8020c840c17"
+    },
+    "product_tests": {
+      "tests/product/test_cr_001_gaps.py": [
+        "test_cr001_gaps_multiple_promotions_and_edge_cases"
+      ],
+      "tests/product/test_cr_002_authorization.py": [
+        "test_owner_can_modify_own_event",
+        "test_administrator_can_modify_any_event",
+        "test_normal_user_receives_authorization_failure_when_modifying_others_event",
+        "test_missing_or_empty_actor_id_raises_authorization_error",
+        "test_update_event_validations",
+        "test_update_nonexistent_event_raises_not_found",
+        "test_api_patch_event_success_owner",
+        "test_api_patch_event_success_admin",
+        "test_api_patch_event_forbidden_normal_user",
+        "test_api_patch_event_not_found"
+      ],
+      "tests/product/test_cr_003_gaps.py": [
+        "test_api_duplicate_registration_returns_409"
+      ],
+      "tests/product/test_known_gaps.py": [
+        "test_duplicate_registration_is_rejected"
+      ],
+      "tests/product/test_service.py": [
+        "test_create_and_list_event",
+        "test_event_capacity_must_be_positive",
+        "test_register_when_space_is_available",
+        "test_registration_rejects_unknown_event",
+        "test_registration_waitlists_when_event_is_full",
+        "test_cancel_active_registration_promotes_first_waitlisted",
+        "test_waitlist_fifo_promotion_order",
+        "test_cancel_waitlisted_user_does_not_promote_others",
+        "test_cancel_existing_registration",
+        "test_cancel_missing_registration_is_clear"
+      ]
+    },
+    "xfail_count": 0
+  },
+  "verification_status": "PASS",
+  "verify_retries": 0,
+  "blocking_fixes_pending": [],
+  "fix_phase": "done",
+  "finding_decisions": [],
+  "reverify_status": "PASS",
+  "reverify_retries": 0
+}

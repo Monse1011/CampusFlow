@@ -1,0 +1,122 @@
+# git status
+ M campusflow/api.py
+ M campusflow/repository.py
+ M campusflow/service.py
+?? tests/product/test_cr_004_csv_export.py
+?? tests/product/test_cr_004_gaps.py
+
+# git diff
+diff --git a/campusflow/api.py b/campusflow/api.py
+index 1c32edf..cd5e530 100644
+--- a/campusflow/api.py
++++ b/campusflow/api.py
+@@ -1,4 +1,4 @@
+-from fastapi import FastAPI, Header, HTTPException
++from fastapi import FastAPI, Header, HTTPException, Response
+ from pydantic import BaseModel, Field
+ 
+ from .errors import (
+@@ -81,3 +81,26 @@ def cancel(event_id: int, user_id: str):
+         service.cancel(event_id, user_id)
+     except (EventNotFoundError, RegistrationNotFoundError) as exc:
+         raise HTTPException(404, str(exc)) from exc
++
++
++@app.get("/events/{event_id}/registrations/export")
++def export_registrations_csv(
++    event_id: int,
++    x_user_id: str | None = Header(default=None),
++    x_user_role: str = Header(default="STUDENT"),
++):
++    try:
++        csv_data = service.export_registrations_csv(event_id, x_user_id, x_user_role)
++    except EventNotFoundError as exc:
++        raise HTTPException(404, str(exc)) from exc
++    except AuthorizationError as exc:
++        raise HTTPException(403, str(exc)) from exc
++    except CampusFlowError as exc:
++        raise HTTPException(400, str(exc)) from exc
++
++    return Response(
++        content=csv_data,
++        media_type="text/csv",
++        headers={"Content-Disposition": f"attachment; filename=event_{event_id}_registrations.csv"},
++    )
++
+diff --git a/campusflow/repository.py b/campusflow/repository.py
+index 503ff5f..d735299 100644
+--- a/campusflow/repository.py
++++ b/campusflow/repository.py
+@@ -136,6 +136,14 @@ class SQLiteCampusFlowRepository:
+         self.connection.commit()
+         return cursor.rowcount > 0
+ 
++    def list_active_registrations(self, event_id: int) -> list[Registration]:
++        rows = self.connection.execute(
++            "SELECT event_id, user_id, status FROM registrations "
++            "WHERE event_id = ? AND status = 'ACTIVE' ORDER BY id",
++            (event_id,),
++        ).fetchall()
++        return [Registration(r["event_id"], r["user_id"], r["status"]) for r in rows]
++
+     def list_registrations(self, event_id: int) -> list[Registration]:
+         rows = self.connection.execute(
+             "SELECT event_id, user_id, status FROM registrations "
+diff --git a/campusflow/service.py b/campusflow/service.py
+index 1fd6674..ec1d931 100644
+--- a/campusflow/service.py
++++ b/campusflow/service.py
+@@ -1,3 +1,6 @@
++import csv
++import io
++
+ from .errors import (
+     AlreadyRegisteredError,
+     AuthorizationError,
+@@ -85,6 +88,46 @@ class CampusFlowService:
+                 ) from exc
+             raise
+ 
++    def export_registrations_csv(
++        self,
++        event_id: int,
++        actor_id: str | None,
++        actor_role: str = "STUDENT",
++    ) -> str:
++        event = self.repository.get_event(event_id)
++        if event is None:
++            raise EventNotFoundError(f"event {event_id} not found")
++
++        if not actor_id or not actor_id.strip():
++            raise AuthorizationError("actor_id is required for authorization")
++
++        is_admin = actor_role and actor_role.strip().upper() == "ADMIN"
++        is_owner = actor_id == event.owner_id
++
++        if not (is_admin or is_owner):
++            raise AuthorizationError(
++                f"user {actor_id!r} is not authorized to export registrations for event {event_id}"
++            )
++
++        active_regs = self.repository.list_active_registrations(event_id)
++
++        output = io.StringIO()
++        writer = csv.writer(output)
++        writer.writerow(["event_id", "user_id"])
++
++        for reg in active_regs:
++            e_id_str = str(reg.event_id)
++            u_id_str = str(reg.user_id)
++
++            if e_id_str.startswith(("=", "+", "-", "@")):
++                e_id_str = "'" + e_id_str
++            if u_id_str.startswith(("=", "+", "-", "@")):
++                u_id_str = "'" + u_id_str
++
++            writer.writerow([e_id_str, u_id_str])
++
++        return output.getvalue()
++
+     def cancel(self, event_id: int, user_id: str) -> None:
+         if self.repository.get_event(event_id) is None:
+             raise EventNotFoundError(f"event {event_id} not found")

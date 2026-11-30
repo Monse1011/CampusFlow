@@ -1,0 +1,9 @@
+{
+  "change_id": "CR-004",
+  "gate": "release",
+  "decision": "APPROVED",
+  "reason": "CR-004 verificado (69 passed) tras ciclo fix->reverify->rereview, traceability.md y factory-run.json consolidados. READY FOR HUMAN MERGE.",
+  "recorded_by": "Monserrat",
+  "role": "Release Manager",
+  "recorded_at": "2026-11-30T20:42:46.964714+00:00"
+}

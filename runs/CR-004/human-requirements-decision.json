@@ -1,0 +1,9 @@
+{
+  "change_id": "CR-004",
+  "gate": "requirements",
+  "decision": "MODIFIED",
+  "reason": "Exportar solo registros ACTIVE en CSV con columnas estrictas event_id,user_id (sin datos extra ni secretos). Evento inexistente -> EventNotFoundError (404); sin registros activos -> solo header; autorizacion en CampusFlowService.export_registrations_csv(event_id, actor_id, actor_role='STUDENT') solo para owner o ADMIN (403 si no autorizado). Usar csv.writer + io.StringIO (comas/comillas/saltos de linea) y mitigar CSV formula injection (=,+,-,@) con prefijo de comilla simple. Endpoint GET /events/{event_id}/registrations/export (media_type text/csv).",
+  "recorded_by": "Monserrat",
+  "role": "Product Owner",
+  "recorded_at": "2026-11-30T20:35:43.255633+00:00"
+}

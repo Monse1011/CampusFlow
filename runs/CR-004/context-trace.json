@@ -1,0 +1,442 @@
+[
+  {
+    "agent": "IntakeAgent",
+    "model": "gemini-3.5-flash-lite",
+    "tool_calls": [
+      {
+        "tool": "list_repo_files",
+        "args": {}
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "docs/REPO_MAP.md"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "change_requests/CR-004-csv-export.md"
+        }
+      },
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "export"
+        }
+      },
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "registration"
+        }
+      }
+    ]
+  },
+  {
+    "agent": "PlannerAgent",
+    "model": "gemini-3.5-flash-lite",
+    "tool_calls": [
+      {
+        "tool": "list_repo_files",
+        "args": {}
+      },
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "registrations"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "change_requests/CR-004-csv-export.md"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "campusflow/service.py"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "campusflow/api.py"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "campusflow/repository.py"
+        }
+      },
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "export"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "runs/CR-004/human-requirements-decision.json"
+        }
+      },
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "AuthorizationError"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "tests/product/test_cr_002_authorization.py"
+        }
+      },
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "list_active_registrations"
+        }
+      }
+    ]
+  },
+  {
+    "agent": "CoderAgent",
+    "model": "gemini-3.5-flash-lite",
+    "tool_calls": [
+      {
+        "tool": "run_baseline_verification",
+        "args": {}
+      },
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "list_registrations"
+        }
+      },
+      {
+        "tool": "write_product_file",
+        "args": {
+          "content": "import csv\nimport io\nfrom __future__ import annotations\n",
+          "relative_path": "campusflow/__init__.py"
+        }
+      },
+      {
+        "tool": "edit_product_file",
+        "args": {
+          "new_text": "    def list_active_registrations(self, event_id: int) -> list[Registration]:\n        rows = self.connection.execute(\n            \"SELECT event_id, user_id, status FROM registrations \"\n            \"WHERE event_id = ? AND status = 'ACTIVE' ORDER BY id\",\n            (event_id,),\n        ).fetchall()\n        return [Registration(r[\"event_id\"], r[\"user_id\"], r[\"status\"]) for r in rows]\n\n    def list_registrations(self, event_id: int) -> list[Registration]:",
+          "old_text": "    def list_registrations(self, event_id: int) -> list[Registration]:",
+          "relative_path": "campusflow/repository.py"
+        }
+      },
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "update_event"
+        }
+      },
+      {
+        "tool": "edit_product_file",
+        "args": {
+          "relative_path": "campusflow/service.py",
+          "old_text": "    def cancel(self, event_id: int, user_id: str) -> None:",
+          "new_text": "    def export_registrations_csv(\n        self,\n        event_id: int,\n        actor_id: str | None,\n        actor_role: str = \"STUDENT\",\n    ) -> str:\n        event = self.repository.get_event(event_id)\n        if event is None:\n            raise EventNotFoundError(f\"event {event_id} not found\")\n\n        if not actor_id or not actor_id.strip():\n            raise AuthorizationError(\"actor_id is required for authorization\")\n\n        is_admin = actor_role and actor_role.strip().upper() == \"ADMIN\"\n        is_owner = actor_id == event.owner_id\n\n        if not (is_admin or is_owner):\n            raise AuthorizationError(\n                f\"user {actor_id!r} is not authorized to export registrations for event {event_id}\"\n            )\n\n        active_regs = self.repository.list_active_registrations(event_id)\n\n        output = io.StringIO()\n        writer = csv.writer(output)\n        writer.writerow([\"event_id\", \"user_id\"])\n\n        for reg in active_regs:\n            e_id_str = str(reg.event_id)\n            u_id_str = str(reg.user_id)\n\n            if e_id_str.startswith((\"=\", \"+\", \"-\", \"@\")):\n                e_id_str = \"'\" + e_id_str\n            if u_id_str.startswith((\"=\", \"+\", \"-\", \"@\")):\n                u_id_str = \"'\" + u_id_str\n\n            writer.writerow([e_id_str, u_id_str])\n\n        return output.getvalue()\n\n    def cancel(self, event_id: int, user_id: str) -> None:"
+        }
+      },
+      {
+        "tool": "edit_product_file",
+        "args": {
+          "old_text": "@app.delete(\"/events/{event_id}/registrations/{user_id}\", status_code=204)\ndef cancel(event_id: int, user_id: str):\n    try:\n        service.cancel(event_id, user_id)\n    except (EventNotFoundError, RegistrationNotFoundError) as exc:\n        raise HTTPException(404, str(exc)) from exc",
+          "new_text": "@app.delete(\"/events/{event_id}/registrations/{user_id}\", status_code=204)\ndef cancel(event_id: int, user_id: str):\n    try:\n        service.cancel(event_id, user_id)\n    except (EventNotFoundError, RegistrationNotFoundError) as exc:\n        raise HTTPException(404, str(exc)) from exc\n\n\n@app.get(\"/events/{event_id}/registrations/export\")\ndef export_registrations_csv(\n    event_id: int,\n    x_user_id: str | None = Header(default=None),\n    x_user_role: str = Header(default=\"STUDENT\"),\n):\n    try:\n        csv_data = service.export_registrations_csv(event_id, x_user_id, x_user_role)\n    except EventNotFoundError as exc:\n        raise HTTPException(404, str(exc)) from exc\n    except AuthorizationError as exc:\n        raise HTTPException(403, str(exc)) from exc\n    except CampusFlowError as exc:\n        raise HTTPException(400, str(exc)) from exc\n\n    return Response(\n        content=csv_data,\n        media_type=\"text/csv\",\n        headers={\"Content-Disposition\": f\"attachment; filename=event_{event_id}_registrations.csv\"},\n    )\n",
+          "relative_path": "campusflow/api.py"
+        }
+      },
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "PlainTextResponse"
+        }
+      },
+      {
+        "tool": "edit_product_file",
+        "args": {
+          "relative_path": "campusflow/api.py",
+          "old_text": "from fastapi import FastAPI, Header, HTTPException\nfrom pydantic import BaseModel, Field\n",
+          "new_text": "from fastapi import FastAPI, Header, HTTPException, Response\nfrom pydantic import BaseModel, Field\n"
+        }
+      },
+      {
+        "tool": "write_product_file",
+        "args": {
+          "content": "import pytest\nfrom fastapi.testclient import TestClient\n\nfrom campusflow.api import app\nfrom campusflow.errors import AuthorizationError, EventNotFoundError\nfrom campusflow.repository import SQLiteCampusFlowRepository\nfrom campusflow.service import CampusFlowService\n\n\n@pytest.fixture\ndef repo(tmp_path):\n    db_file = tmp_path / \"test.db\"\n    return SQLiteCampusFlowRepository(db_file)\n\n\n@pytest.fixture\ndef service(repo):\n    return CampusFlowService(repo)\n\n\n@pytest.fixture\ndef client():\n    return TestClient(app)\n\n\ndef test_export_csv_success_owner(service):\n    event = service.create_event(\"Workshop\", 10, \"owner-1\")\n    service.register(event.id, \"user-alice\")\n    service.register(event.id, \"user-bob\")\n\n    csv_data = service.export_registrations_csv(event.id, \"owner-1\", \"STUDENT\")\n    lines = csv_data.strip().splitlines()\n\n    assert lines[0] == \"event_id,user_id\"\n    assert f\"{event.id},user-alice\" in lines\n    assert f\"{event.id},user-bob\" in lines\n    assert len(lines) == 3\n\n\ndef test_export_csv_success_admin(service):\n    event = service.create_event(\"Workshop\", 10, \"owner-1\")\n    service.register(event.id, \"user-alice\")\n\n    csv_data = service.export_registrations_csv(event.id, \"admin-user\", \"ADMIN\")\n    lines = csv_data.strip().splitlines()\n\n    assert lines[0] == \"event_id,user_id\"\n    assert lines[1] == f\"{event.id},user-alice\"\n\n\ndef test_export_csv_unknown_event(service):\n    with pytest.raises(EventNotFoundError):\n        service.export_registrations_csv(999, \"owner-1\", \"STUDENT\")\n\n\ndef test_export_csv_unauthorized(service):\n    event = service.create_event(\"Workshop\", 10, \"owner-1\")\n    service.register(event.id, \"user-alice\")\n\n    with pytest.raises(AuthorizationError):\n        service.export_registrations_csv(event.id, \"other-user\", \"STUDENT\")\n\n\ndef test_export_csv_no_active_registrations(service):\n    event = service.create_event(\"Workshop\", 10, \"owner-1\")\n    csv_data = service.export_registrations_csv(event.id, \"owner-1\", \"STUDENT\")\n    lines = csv_data.strip().splitlines()\n\n    assert len(lines) == 1\n    assert lines[0] == \"event_id,user_id\"\n\n\ndef test_export_csv_escapes_and_formula_injection(service):\n    event = service.create_event(\"Workshop\", 10, \"owner-1\")\n    # Formula injection user IDs and special chars\n    service.register(event.id, \"=SUM(1,1)\")\n    service.register(event.id, \"+cmd|' /C calc'\")\n    service.register(event.id, \"-1+1\")\n    service.register(event.id, \"@SUM(A1:A2)\")\n    service.register(event.id, \"normal,user\\\"with\\nnewlines\")\n\n    csv_data = service.export_registrations_csv(event.id, \"owner-1\", \"STUDENT\")\n\n    assert \"'=SUM(1,1)\" in csv_data\n    assert \"'+cmd|' /C calc'\" in csv_data\n    assert \"'-1+1\" in csv_data\n    assert \"'@SUM(A1:A2)\" in csv_data\n    assert '\"normal,user\"\"with\\nnewlines\"' in csv_data\n\n\ndef test_export_csv_excludes_waitlisted(service):\n    event = service.create_event(\"Workshop\", 1, \"owner-1\")\n    service.register(event.id, \"user-active\")\n    service.register(event.id, \"user-waitlisted\")\n\n    csv_data = service.export_registrations_csv(event.id, \"owner-1\", \"STUDENT\")\n    lines = csv_data.strip().splitlines()\n\n    assert len(lines) == 2\n    assert f\"{event.id},user-active\" in lines\n    assert \"user-waitlisted\" not in csv_data\n\n\ndef test_api_export_registrations_csv_endpoints(client):\n    # Setup event & registrations via API/service\n    res = client.post(\n        \"/events\",\n        json={\"title\": \"API Workshop\", \"capacity\": 5, \"owner_id\": \"owner-1\"},\n    )\n    event_id = res.json()[\"id\"]\n\n    client.post(f\"/events/{event_id}/registrations\", json={\"user_id\": \"alice\"})\n    client.post(f\"/events/{event_id}/registrations\", json={\"user_id\": \"bob\"})\n\n    # Success export as owner\n    resp = client.get(\n        f\"/events/{event_id}/registrations/export\",\n        headers={\"x-user-id\": \"owner-1\", \"x-user-role\": \"STUDENT\"},\n    )\n    assert resp.status_code == 200\n    assert resp.headers[\"content-type\"].startswith(\"text/csv\")\n    assert \"event_id,user_id\" in resp.text\n    assert f\"{event_id},alice\" in resp.text\n    assert f\"{event_id},bob\" in resp.text\n\n    # Unauthorized export as non-owner student\n    resp_unauth = client.get(\n        f\"/events/{event_id}/registrations/export\",\n        headers={\"x-user-id\": \"intruder\", \"x-user-role\": \"STUDENT\"},\n    )\n    assert resp_unauth.status_code == 403\n\n    # Unknown event\n    resp_404 = client.get(\n        \"/events/9999/registrations/export\",\n        headers={\"x-user-id\": \"owner-1\", \"x-user-role\": \"STUDENT\"},\n    )\n    assert resp_404.status_code == 404\n",
+          "relative_path": "tests/product/test_cr_004_csv_export.py"
+        }
+      },
+      {
+        "tool": "run_baseline_verification",
+        "args": {}
+      },
+      {
+        "tool": "write_product_file",
+        "args": {
+          "content": "",
+          "relative_path": "campusflow/__init__.py"
+        }
+      },
+      {
+        "tool": "edit_product_file",
+        "args": {
+          "old_text": "from __future__ import annotations\n\nimport sqlite3\nfrom pathlib import Path\n\nfrom .domain import Event, Registration\n",
+          "relative_path": "campusflow/repository.py",
+          "new_text": "from __future__ import annotations\n\nimport csv\nimport io\nimport sqlite3\nfrom pathlib import Path\n\nfrom .domain import Event, Registration\n"
+        }
+      },
+      {
+        "tool": "edit_product_file",
+        "args": {
+          "new_text": "import csv\nimport io\n\nfrom .errors import (\n    AlreadyRegisteredError,\n    AuthorizationError,\n    EventNotFoundError,\n    InvalidEventError,\n    RegistrationNotFoundError,\n)\nfrom .repository import SQLiteCampusFlowRepository\n",
+          "relative_path": "campusflow/service.py",
+          "old_text": "from .errors import (\n    AlreadyRegisteredError,\n    AuthorizationError,\n    EventNotFoundError,\n    InvalidEventError,\n    RegistrationNotFoundError,\n)\nfrom .repository import SQLiteCampusFlowRepository\n"
+        }
+      },
+      {
+        "tool": "run_baseline_verification",
+        "args": {}
+      },
+      {
+        "tool": "edit_product_file",
+        "args": {
+          "old_text": "from __future__ import annotations\n\nimport csv\nimport io\nimport sqlite3\nfrom pathlib import Path\n\nfrom .domain import Event, Registration\n",
+          "relative_path": "campusflow/repository.py",
+          "new_text": "from __future__ import annotations\n\nimport sqlite3\nfrom pathlib import Path\n\nfrom .domain import Event, Registration\n"
+        }
+      },
+      {
+        "tool": "run_baseline_verification",
+        "args": {}
+      },
+      {
+        "tool": "inspect_git_diff",
+        "args": {}
+      }
+    ]
+  },
+  {
+    "agent": "TestAnalystAgent",
+    "model": "gemini-3.1-flash-lite-preview",
+    "tool_calls": [
+      {
+        "tool": "list_repo_files",
+        "args": {
+          "prefix": "tests/product/"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "tests/product/test_cr_004_csv_export.py"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "tests/product/test_cr_004_gaps.py"
+        }
+      },
+      {
+        "tool": "run_baseline_verification",
+        "args": {}
+      },
+      {
+        "tool": "write_product_test_file",
+        "args": {
+          "relative_path": "tests/product/test_cr_004_gaps.py",
+          "content": "import pytest\nfrom campusflow.api import app\nfrom campusflow.repository import SQLiteCampusFlowRepository\nfrom campusflow.service import CampusFlowService\nfrom fastapi.testclient import TestClient\n\n\n@pytest.fixture\ndef repo(tmp_path):\n    db_file = tmp_path / \"test_gaps_cr004.db\"\n    return SQLiteCampusFlowRepository(db_file)\n\n\n@pytest.fixture\ndef service(repo):\n    return CampusFlowService(repo)\n\n\n@pytest.fixture\ndef client():\n    return TestClient(app)\n\n\ndef test_export_csv_missing_actor_id_raises_authorization_error(service):\n    event = service.create_event(\"Workshop\", 10, \"owner-1\")\n    service.register(event.id, \"user-alice\")\n\n    with pytest.raises(Exception) as exc_info:\n        service.export_registrations_csv(event.id, None, \"STUDENT\")\n    assert \"actor_id\" in str(exc_info.value).lower()\n\n    with pytest.raises(Exception) as exc_info2:\n        service.export_registrations_csv(event.id, \"   \", \"STUDENT\")\n    assert \"actor_id\" in str(exc_info2.value).lower()\n\n\ndef test_api_export_csv_missing_headers(client):\n    res = client.post(\n        \"/events\",\n        json={\"title\": \"API Workshop\", \"capacity\": 5, \"owner_id\": \"owner-1\"},\n    )\n    event_id = res.json()[\"id\"]\n\n    # Missing x-user-id header should result in 403 or 400 (authorization failure)\n    resp = client.get(f\"/events/{event_id}/registrations/export\")\n    assert resp.status_code in (401, 403, 422)\n\n\ndef test_export_csv_cancelled_registrations_excluded(service):\n    event = service.create_event(\"Workshop\", 10, \"owner-1\")\n    service.register(event.id, \"user-active\")\n    service.register(event.id, \"user-cancelled\")\n    service.cancel(event.id, \"user-cancelled\")\n\n    csv_data = service.export_registrations_csv(event.id, \"owner-1\", \"STUDENT\")\n    lines = csv_data.strip().splitlines()\n\n    assert len(lines) == 2\n    assert f\"{event.id},user-active\" in lines\n    assert \"user-cancelled\" not in csv_data\n"
+        }
+      },
+      {
+        "tool": "run_baseline_verification",
+        "args": {}
+      },
+      {
+        "tool": "write_product_test_file",
+        "args": {
+          "relative_path": "tests/product/test_cr_004_gaps.py",
+          "content": "import pytest\nfrom fastapi.testclient import TestClient\n\nfrom campusflow.api import app\nfrom campusflow.repository import SQLiteCampusFlowRepository\nfrom campusflow.service import CampusFlowService\n\n\n@pytest.fixture\ndef repo(tmp_path):\n    db_file = tmp_path / \"test_gaps_cr004.db\"\n    return SQLiteCampusFlowRepository(db_file)\n\n\n@pytest.fixture\ndef service(repo):\n    return CampusFlowService(repo)\n\n\n@pytest.fixture\ndef client():\n    return TestClient(app)\n\n\ndef test_export_csv_missing_actor_id_raises_authorization_error(service):\n    event = service.create_event(\"Workshop\", 10, \"owner-1\")\n    service.register(event.id, \"user-alice\")\n\n    with pytest.raises(Exception) as exc_info:\n        service.export_registrations_csv(event.id, None, \"STUDENT\")\n    assert \"actor_id\" in str(exc_info.value).lower()\n\n    with pytest.raises(Exception) as exc_info2:\n        service.export_registrations_csv(event.id, \"   \", \"STUDENT\")\n    assert \"actor_id\" in str(exc_info2.value).lower()\n\n\ndef test_api_export_csv_missing_headers(client):\n    res = client.post(\n        \"/events\",\n        json={\"title\": \"API Workshop\", \"capacity\": 5, \"owner_id\": \"owner-1\"},\n    )\n    event_id = res.json()[\"id\"]\n\n    # Missing x-user-id header should result in 403 or 400 (authorization failure)\n    resp = client.get(f\"/events/{event_id}/registrations/export\")\n    assert resp.status_code in (401, 403, 422)\n\n\ndef test_export_csv_cancelled_registrations_excluded(service):\n    event = service.create_event(\"Workshop\", 10, \"owner-1\")\n    service.register(event.id, \"user-active\")\n    service.register(event.id, \"user-cancelled\")\n    service.cancel(event.id, \"user-cancelled\")\n\n    csv_data = service.export_registrations_csv(event.id, \"owner-1\", \"STUDENT\")\n    lines = csv_data.strip().splitlines()\n\n    assert len(lines) == 2\n    assert f\"{event.id},user-active\" in lines\n    assert \"user-cancelled\" not in csv_data\n"
+        }
+      },
+      {
+        "tool": "run_baseline_verification",
+        "args": {}
+      }
+    ]
+  },
+  {
+    "agent": "ReviewerAgent",
+    "model": "gemini-3.5-flash-lite",
+    "tool_calls": [
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "export_registrations_csv"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "tests/product/test_cr_004_csv_export.py"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "tests/product/test_cr_004_gaps.py"
+        }
+      },
+      {
+        "tool": "inspect_git_diff",
+        "args": {}
+      }
+    ]
+  },
+  {
+    "agent": "SecurityAgent",
+    "model": "gemini-3.5-flash-lite",
+    "tool_calls": [
+      {
+        "tool": "read_security_scan_summary",
+        "args": {
+          "change_id": "CR-004"
+        }
+      },
+      {
+        "tool": "inspect_git_diff",
+        "args": {
+          "base_ref": ""
+        }
+      }
+    ]
+  },
+  {
+    "agent": "CoderAgent(fix)",
+    "model": "gemini-3.5-flash-lite",
+    "tool_calls": [
+      {
+        "tool": "list_repo_files",
+        "args": {}
+      },
+      {
+        "tool": "inspect_git_diff",
+        "args": {}
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "campusflow/__init__.py"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "campusflow/service.py"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "tests/product/test_cr_004_csv_export.py"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "tests/product/test_cr_004_gaps.py"
+        }
+      },
+      {
+        "tool": "run_baseline_verification",
+        "args": {}
+      },
+      {
+        "tool": "write_product_file",
+        "args": {
+          "content": "from .repository import SQLiteCampusFlowRepository\nfrom .service import CampusFlowService\n\n__all__ = [\"CampusFlowService\", \"SQLiteCampusFlowRepository\"]\n",
+          "relative_path": "campusflow/__init__.py"
+        }
+      },
+      {
+        "tool": "run_baseline_verification",
+        "args": {}
+      },
+      {
+        "tool": "inspect_git_diff",
+        "args": {}
+      }
+    ]
+  },
+  {
+    "agent": "ReviewerAgent",
+    "model": "gemini-3.5-flash-lite",
+    "tool_calls": [
+      {
+        "tool": "list_repo_files",
+        "args": {}
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "tests/product/test_cr_004_csv_export.py"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "tests/product/test_cr_004_gaps.py"
+        }
+      },
+      {
+        "tool": "inspect_git_diff",
+        "args": {}
+      }
+    ]
+  },
+  {
+    "agent": "SecurityAgent",
+    "model": "gemini-3.5-flash-lite",
+    "tool_calls": [
+      {
+        "tool": "read_security_scan_summary",
+        "args": {
+          "change_id": "CR-004"
+        }
+      },
+      {
+        "tool": "inspect_git_diff",
+        "args": {}
+      },
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "export_registrations_csv"
+        }
+      }
+    ]
+  },
+  {
+    "agent": "EvidenceAgent",
+    "model": "gemini-3.5-flash-lite",
+    "tool_calls": [
+      {
+        "tool": "write_run_evidence",
+        "args": {
+          "change_id": "CR-004",
+          "filename": "cr_004_consolidated_evidence.md",
+          "content": "# Consolidated Evidence Report \u2014 CR-004\n\n## 1. Requirement Coverage & Summary\n- **Change Request:** CR-004 (Registration CSV Export)\n- **Scope:** Export active event registrations to CSV (`GET /events/{event_id}/registrations/export`).\n- **Core Requirements Met:**\n  - Only active registrations (`status = 'ACTIVE'`) exported with strict columns (`event_id`, `user_id`).\n  - Unknown event raises `EventNotFoundError` (HTTP 404).\n  - No active registrations returns header only (`event_id,user_id`).\n  - Authorization enforced at the service layer allowing owner or `ADMIN` role (HTTP 403 / `AuthorizationError`).\n  - CSV formula injection protection implemented for dangerous starting characters (`=`, `+`, `-`, `@`).\n\n## 2. Verification Summary\n- **Pytest:** 69 passed, 0 failed (`pytest -q` passed with returncode=0).\n- **Ruff Lint/Check:** All checks passed (`ruff check campusflow tests factory_app scripts` returncode=0).\n- **Secret Scan:** 133 tracked files scanned, 0 findings (`ok=True`).\n- **Anti-Tampering & Verification Gate:** PASS.\n\n## 3. Review & Security Findings\n- **Independent Software Re-review:** PASS. Clean separation of concerns across repository, service, and API layers; comprehensive unit & integration/API tests (`tests/product/test_cr_004_csv_export.py`, `tests/product/test_cr_004_gaps.py`).\n- **Independent Security Re-review:** PASS. Semgrep, Pip-Audit, and Secret Scan reported 0 findings. Proper authorization & IDOR checks, input validation, CSV injection sanitization, and data minimization confirmed.\n\n## 4. Human Decisions\n- **Gate Decision:** APPROVED by Human Reviewer (Osmar) on 2026-11-30T20:42:42.874241+00:00.\n- **Pending Fix Findings:** None.\n\n## 5. Remaining Risk\n- None identified. All test suites, security checks, and code reviews pass cleanly.\n\n## 6. Recommendation\n- **READY / NOT READY:** READY\n"
+        }
+      }
+    ]
+  }
+]

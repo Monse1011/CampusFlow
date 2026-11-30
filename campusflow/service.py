@@ -1,3 +1,6 @@
+import csv
+import io
+
 from .errors import (
     AlreadyRegisteredError,
     AuthorizationError,
@@ -84,6 +87,46 @@ class CampusFlowService:
                     f"user {user_id!r} is already registered for event {event_id}"
                 ) from exc
             raise
+
+    def export_registrations_csv(
+        self,
+        event_id: int,
+        actor_id: str | None,
+        actor_role: str = "STUDENT",
+    ) -> str:
+        event = self.repository.get_event(event_id)
+        if event is None:
+            raise EventNotFoundError(f"event {event_id} not found")
+
+        if not actor_id or not actor_id.strip():
+            raise AuthorizationError("actor_id is required for authorization")
+
+        is_admin = actor_role and actor_role.strip().upper() == "ADMIN"
+        is_owner = actor_id == event.owner_id
+
+        if not (is_admin or is_owner):
+            raise AuthorizationError(
+                f"user {actor_id!r} is not authorized to export registrations for event {event_id}"
+            )
+
+        active_regs = self.repository.list_active_registrations(event_id)
+
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(["event_id", "user_id"])
+
+        for reg in active_regs:
+            e_id_str = str(reg.event_id)
+            u_id_str = str(reg.user_id)
+
+            if e_id_str.startswith(("=", "+", "-", "@")):
+                e_id_str = "'" + e_id_str
+            if u_id_str.startswith(("=", "+", "-", "@")):
+                u_id_str = "'" + u_id_str
+
+            writer.writerow([e_id_str, u_id_str])
+
+        return output.getvalue()
 
     def cancel(self, event_id: int, user_id: str) -> None:
         if self.repository.get_event(event_id) is None:
