@@ -34,14 +34,28 @@ if os.environ.get("GEMINI_API_KEY") and not os.environ.get("GOOGLE_API_KEY"):
 # and a per-request timeout so an overloaded model fails visibly (worst case ~5 min).
 # FACTORY_MODEL / FACTORY_LITE_MODEL switch models without code changes under quota/load.
 _RETRY = types.HttpRetryOptions(
-    attempts=4, initial_delay=5, max_delay=60, http_status_codes=[429, 500, 503, 504]
+    attempts=2, initial_delay=3, max_delay=15, http_status_codes=[429, 500, 503, 504]
 )
 _CLIENT_KWARGS = {"http_options": types.HttpOptions(timeout=60_000)}
 _STANDARD_NAME = os.environ.get("FACTORY_MODEL", "gemini-3.8-flash")
 _LITE_NAME = os.environ.get("FACTORY_LITE_MODEL") or _STANDARD_NAME
+DEFAULT_FALLBACK_MODELS = (
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite-preview",
+)
 
 GEMINI_MODEL = Gemini(model=_STANDARD_NAME, retry_options=_RETRY, client_kwargs=_CLIENT_KWARGS)
 LITE_GEMINI_MODEL = Gemini(model=_LITE_NAME, retry_options=_RETRY, client_kwargs=_CLIENT_KWARGS)
+
+
+def build_gemini_model(model_name: str) -> Gemini:
+    """Construct a Gemini model adapter with consistent retry and timeout policy."""
+    return Gemini(model=model_name, retry_options=_RETRY, client_kwargs=_CLIENT_KWARGS)
+
+
 READ_TOOLS = [list_repo_files, read_repo_file, search_repo_text]
 
 intake_agent = LlmAgent(

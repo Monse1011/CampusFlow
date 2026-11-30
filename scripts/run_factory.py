@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -26,7 +27,9 @@ from google.adk.runners import InMemoryRunner  # noqa: E402
 from google.genai import types  # noqa: E402
 
 from factory_app.agents import (  # noqa: E402
+    DEFAULT_FALLBACK_MODELS,
     GEMINI_MODEL,
+    build_gemini_model,
     coder_agent,
     intake_agent,
     planner_agent,
@@ -107,22 +110,60 @@ def last_reason(state: dict, gate: str) -> str:
     return reasons[-1] if reasons else ""
 
 
-async def run_agent(agent, message: str, session_state: dict) -> tuple[str, list[dict]]:
-    """Run one agent in a fresh session: no conversation is shared between agents."""
-    runner = InMemoryRunner(agent=agent.clone(), app_name="factory_app")
-    session = await runner.session_service.create_session(
-        app_name="factory_app", user_id="factory", state=session_state
+def _model_candidates(primary: str) -> list[str]:
+    env_list = os.environ.get("FACTORY_FALLBACK_MODELS", "")
+    extras = (
+        [m.strip() for m in env_list.split(",") if m.strip()]
+        if env_list.strip()
+        else list(DEFAULT_FALLBACK_MODELS)
     )
-    calls = []
-    content = types.Content(role="user", parts=[types.Part(text=message)])
-    async for event in runner.run_async(
-        user_id="factory", session_id=session.id, new_message=content
-    ):
-        calls += [{"tool": c.name, "args": dict(c.args or {})} for c in event.get_function_calls()]
-    session = await runner.session_service.get_session(
-        app_name="factory_app", user_id="factory", session_id=session.id
-    )
-    return session.state.get(agent.output_key, ""), calls
+    seen: list[str] = []
+    for name in [primary, *extras]:
+        if name and name not in seen:
+            seen.append(name)
+    return seen
+
+
+def _is_transient_quota_or_load(exc: Exception) -> bool:
+    text = str(exc)
+    return any(code in text for code in ("429", "503", "504", "RESOURCE_EXHAUSTED", "UNAVAILABLE"))
+
+
+async def run_agent(agent, message: str, session_state: dict) -> tuple[str, list[dict], str]:
+    """Run one agent in a fresh session with model fallback on Free Tier 429/503."""
+    primary = getattr(agent.model, "model", GEMINI_MODEL.model)
+    last_exc: Exception | None = None
+    for model_name in _model_candidates(primary):
+        cloned = agent.clone(update={"model": build_gemini_model(model_name)})
+        runner = InMemoryRunner(agent=cloned, app_name="factory_app")
+        session = await runner.session_service.create_session(
+            app_name="factory_app", user_id="factory", state=session_state
+        )
+        calls = []
+        content = types.Content(role="user", parts=[types.Part(text=message)])
+        try:
+            async for event in runner.run_async(
+                user_id="factory", session_id=session.id, new_message=content
+            ):
+                calls += [
+                    {"tool": c.name, "args": dict(c.args or {})}
+                    for c in event.get_function_calls()
+                ]
+            session = await runner.session_service.get_session(
+                app_name="factory_app", user_id="factory", session_id=session.id
+            )
+            return session.state.get(agent.output_key, ""), calls, model_name
+        except Exception as exc:
+            last_exc = exc
+            if _is_transient_quota_or_load(exc):
+                print(
+                    f"[fallback] {agent.name} on {model_name} hit load/quota; trying next model...",
+                    flush=True,
+                )
+                continue
+            raise
+    assert last_exc is not None
+    raise last_exc
 
 
 def change_request_block(run: Path) -> str:
@@ -161,11 +202,21 @@ def save_trace(run: Path, agent_name: str, calls: list[dict], model_name: str = 
     path.write_text(json.dumps(trace, indent=2), encoding="utf-8")
 
 
+def _plan_context_snippet(plan_text: str) -> str:
+    paths = sorted(set(re.findall(r"(?:campusflow|tests/product)/[A-Za-z0-9_./]+\.py", plan_text)))
+    blocks: list[str] = []
+    for rel in paths[:8]:
+        path = ROOT / rel
+        if path.is_file():
+            blocks.append(f"### {rel}\n```python\n{path.read_text(encoding='utf-8')}\n```")
+    return "\n\n".join(blocks)
+
+
 def stage_intake(run: Path, state: dict) -> None:
     message = f"Change Request {state['change_id']}:\n{change_request_block(run)}"
-    report, calls = asyncio.run(run_agent(intake_agent, message, {}))
+    report, calls, used_model = asyncio.run(run_agent(intake_agent, message, {}))
     (run / "01-intake-report.md").write_text(report, encoding="utf-8")
-    save_trace(run, intake_agent.name, calls)
+    save_trace(run, intake_agent.name, calls, used_model)
     state["intake"] = parse_recommendation(report)
     state["status"] = (
         "AWAITING_REQUIREMENTS_DECISION"
@@ -184,14 +235,16 @@ def stage_plan(run: Path, state: dict) -> None:
         f"Change Request {state['change_id']}:\n{change_request_block(run)}\n"
         f"Product Owner decision on requirements: {last_reason(state, 'requirements')}{feedback}"
     )
-    plan, calls = asyncio.run(run_agent(planner_agent, message, {"intake_report": intake}))
+    plan, calls, used_model = asyncio.run(
+        run_agent(planner_agent, message, {"intake_report": intake})
+    )
     if replanning:
         # Only after the Planner succeeded: keep the rejected plan as evidence.
         number = len(list(run.glob("02-plan-rejected-*.md"))) + 1
         (run / "02-plan.md").rename(run / f"02-plan-rejected-{number}.md")
         state["human_gates"]["plan"] = "PENDING"
     (run / "02-plan.md").write_text(plan, encoding="utf-8")
-    save_trace(run, planner_agent.name, calls)
+    save_trace(run, planner_agent.name, calls, used_model)
     state["status"] = "AWAITING_PLAN_DECISION"
 
 
@@ -199,6 +252,7 @@ def stage_coder(run: Path, state: dict) -> None:
     if "baseline_snapshot" not in state:
         state["baseline_snapshot"] = capture_baseline_snapshot(ROOT)
     plan = (run / "02-plan.md").read_text(encoding="utf-8")
+    context_files = _plan_context_snippet(plan)
     verify_feedback = ""
     if state.get("status") == "NEEDS_CODER_FIX_VERIFY" and (run / "05-verification.txt").is_file():
         verify_feedback = (
@@ -208,12 +262,13 @@ def stage_coder(run: Path, state: dict) -> None:
     message = (
         f"Change Request {state['change_id']}:\n{change_request_block(run)}\n"
         f"Tech Lead plan decision: {last_reason(state, 'plan')}\n"
-        f"Approved implementation plan:\n{plan}\n{verify_feedback}"
+        f"Approved implementation plan:\n{plan}\n"
+        f"Relevant files selected from plan:\n{context_files}\n{verify_feedback}"
     )
-    report, calls = asyncio.run(run_agent(coder_agent, message, {}))
+    report, calls, used_model = asyncio.run(run_agent(coder_agent, message, {}))
     (run / "04-coder-report.md").write_text(report, encoding="utf-8")
     _capture_git_diff(run, "04-git.diff")
-    save_trace(run, coder_agent.name, calls)
+    save_trace(run, coder_agent.name, calls, used_model)
     state["iterations"] = int(state.get("iterations", 0)) + 1
     state["status"] = "IMPLEMENTED"
 
@@ -221,14 +276,16 @@ def stage_coder(run: Path, state: dict) -> None:
 def stage_test_analyst(run: Path, state: dict) -> None:
     plan = (run / "02-plan.md").read_text(encoding="utf-8")
     coder_report = (run / "04-coder-report.md").read_text(encoding="utf-8")
+    diff_text = _capture_git_diff(run, "04-git.diff")
     message = (
         f"Change Request {state['change_id']}:\n{change_request_block(run)}\n"
-        f"Approved plan:\n{plan}\nCoder report:\n{coder_report}"
+        f"Approved plan:\n{plan}\nCoder report:\n{coder_report}\n"
+        f"Current diff:\n{diff_text[:15000]}"
     )
-    analysis, calls = asyncio.run(run_agent(test_analyst_agent, message, {}))
+    analysis, calls, used_model = asyncio.run(run_agent(test_analyst_agent, message, {}))
     (run / "04b-test-analysis.md").write_text(analysis, encoding="utf-8")
     _capture_git_diff(run, "04-git.diff")
-    save_trace(run, test_analyst_agent.name, calls, test_analyst_agent.model.model)
+    save_trace(run, test_analyst_agent.name, calls, used_model)
     state["status"] = "TEST_ANALYSIS_COMPLETE"
 
 
@@ -265,16 +322,20 @@ def _run_independent_reviews(
         f"Verification evidence ({verification_file}):\n{verification_text[-5000:]}\n"
         f"Git diff:\n{diff_text[:15000]}"
     )
-    review_report, review_calls = asyncio.run(run_agent(reviewer_agent, review_msg, {}))
-    save_trace(run, reviewer_agent.name, review_calls)
+    review_report, review_calls, review_model = asyncio.run(
+        run_agent(reviewer_agent, review_msg, {})
+    )
+    save_trace(run, reviewer_agent.name, review_calls, review_model)
 
     sec_msg = (
         f"Change Request {state['change_id']}:\n{change_request_block(run)}\n"
         f"Call read_security_scan_summary('{state['change_id']}') and inspect_git_diff().\n"
         f"Git diff preview:\n{diff_text[:12000]}"
     )
-    security_report, sec_calls = asyncio.run(run_agent(security_agent, sec_msg, {}))
-    save_trace(run, security_agent.name, sec_calls)
+    security_report, sec_calls, sec_model = asyncio.run(
+        run_agent(security_agent, sec_msg, {})
+    )
+    save_trace(run, security_agent.name, sec_calls, sec_model)
     return review_report, security_report, scans
 
 
@@ -308,10 +369,10 @@ def stage_coder_fix(run: Path, state: dict) -> None:
         f"Fix ONLY these human-accepted/modified findings: {pending}\n"
         f"Human Review Decisions:\n{decisions_md}\n{reverify_err}"
     )
-    fix_report, calls = asyncio.run(run_agent(coder_agent, message, {}))
+    fix_report, calls, used_model = asyncio.run(run_agent(coder_agent, message, {}))
     (run / "09-fix-report.md").write_text(fix_report, encoding="utf-8")
     _capture_git_diff(run, "04-git.diff")
-    save_trace(run, f"{coder_agent.name}(fix)", calls)
+    save_trace(run, f"{coder_agent.name}(fix)", calls, used_model)
     state["iterations"] = int(state.get("iterations", 0)) + 1
     state["fix_phase"] = "reverify"
     state["status"] = "REVERIFICATION_PENDING"
