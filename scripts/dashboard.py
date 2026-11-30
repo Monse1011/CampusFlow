@@ -1,7 +1,7 @@
 """Local dashboard for factory runs: view evidence, record human decisions, run the next stage.
 
-It reuses approve_gate.record_decision and run_factory.advance, so the rules are the same as
-in the CLI. Listens on 127.0.0.1 only.
+It reuses approve_gate.record_decision, decide_findings.record_finding_decisions, and
+run_factory.advance, so the rules are the same as in the CLI. Listens on 127.0.0.1 only.
 
     uv run python scripts/dashboard.py   ->  http://127.0.0.1:8000
 """
@@ -19,7 +19,7 @@ from urllib.parse import quote
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from fastapi import FastAPI, Form, HTTPException  # noqa: E402
+from fastapi import FastAPI, Form, HTTPException, Request  # noqa: E402
 from fastapi.responses import HTMLResponse, RedirectResponse  # noqa: E402
 
 from scripts.approve_gate import (  # noqa: E402
@@ -28,14 +28,30 @@ from scripts.approve_gate import (  # noqa: E402
     VALID_DECISIONS,
     record_decision,
 )
+from scripts.decide_findings import (  # noqa: E402
+    VALID_FINDING_DECISIONS,
+    extract_findings,
+    record_finding_decisions,
+)
 from scripts.run_factory import STAGES, advance, next_stage  # noqa: E402
 
 RUNS = ROOT / "runs"
-TEAM = ["Ashley", "Monserrat", "Osmar"]  # shortcut: duplicated from docs/HUMAN_ROLES.md
-WAITING_GATE = {"await_requirements": "requirements", "await_plan": "plan"}
+TEAM = ["Ashley", "Monserrat", "Osmar"]
+WAITING_GATE = {
+    "await_requirements": "requirements",
+    "await_plan": "plan",
+    "await_review": "review",
+}
 STAGE_LABELS = {
     "intake": "Ejecutar Intake Agent",
     "plan": "Ejecutar Planner Agent",
+    "coder": "Ejecutar Coder Agent",
+    "test_analyst": "Ejecutar Test Analyst Agent",
+    "verify": "Ejecutar Verification Gate",
+    "review": "Ejecutar Reviewer + Security (aislados)",
+    "coder_fix": "Ejecutar Coder Fix",
+    "reverify": "Ejecutar Re-verification",
+    "rereview": "Ejecutar Re-review (Reviewer + Security)",
 }
 CR_ID = re.compile(r"^CR-[A-Za-z0-9-]+$")
 
@@ -57,8 +73,8 @@ h1 { font-size:22px; margin:0 0 4px; } h2 { font-size:16px; margin:0 0 12px; }
 .muted { color:var(--muted); }
 .gates { display:flex; flex-wrap:wrap; gap:8px; }
 .gate { border:1px solid var(--line); border-radius:999px; padding:4px 12px; font-size:13px; }
-.APPROVED, .MODIFIED { color:var(--ok); border-color:var(--ok); }
-.REJECTED { color:var(--bad); border-color:var(--bad); }
+.APPROVED, .MODIFIED, .PASS { color:var(--ok); border-color:var(--ok); }
+.REJECTED, .FAIL, .BLOCKED { color:var(--bad); border-color:var(--bad); }
 .DEFERRED, .PENDING { color:var(--warn); }
 .tag { font-size:12px; border-radius:4px; padding:1px 6px; margin-left:6px; }
 .tag.new { background:var(--accent); color:#fff; }
@@ -66,7 +82,7 @@ h1 { font-size:22px; margin:0 0 4px; } h2 { font-size:16px; margin:0 0 12px; }
 .msg { border-left:4px solid var(--accent); }
 .msg.error { border-left-color:var(--bad); }
 label { display:block; margin:10px 0 4px; font-weight:600; }
-input[type=text], textarea { width:100%; box-sizing:border-box; padding:8px;
+input[type=text], select, textarea { width:100%; box-sizing:border-box; padding:8px;
   border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--text);
   font:inherit; }
 textarea { min-height:80px; }
@@ -125,6 +141,48 @@ def index() -> HTMLResponse:
     )
 
 
+def _render_review_gate_form(cr: str, run: Path) -> str:
+    findings = extract_findings(run)
+    team = "".join(f"<option value='{name}'>" for name in TEAM)
+    rows_html = []
+    for item in findings:
+        fid = html.escape(item["id"])
+        opts = "".join(
+            f"<option value='{d}'>{d}</option>" for d in sorted(VALID_FINDING_DECISIONS)
+        )
+        rows_html.append(
+            f"<tr><td><strong>{fid}</strong></td>"
+            f"<td>{html.escape(item['source'])} / {html.escape(item['severity'])}</td>"
+            f"<td>{html.escape(item['summary'])}</td>"
+            f"<td><select name='dec_{fid}'>{opts}</select></td>"
+            f"<td><input type='text' name='rsn_{fid}' placeholder='Motivo'></td></tr>"
+        )
+    findings_table = (
+        "<table><tr><th>ID</th><th>Severidad</th><th>Resumen</th>"
+        f"<th>Decisión</th><th>Motivo</th></tr>{''.join(rows_html)}</table>"
+        if rows_html
+        else "<p class='muted'>Sin findings estructurados (RF-xx / SEC-xx) pendientes.</p>"
+    )
+    return (
+        "<div class='card'><h2>⛔ Decisión humana: Human Reviewer (Gate 2)</h2>"
+        "<p class='muted'>Lee antes de decidir: "
+        + ", ".join(
+            f"<a href='/runs/{cr}/files/{quote(name)}'>{name}</a>"
+            for name in REQUIRED_EVIDENCE["review"]
+        )
+        + "</p>"
+        f"<form method='post' action='/runs/{cr}/review-decisions' onsubmit='busy(this)'>"
+        f"{findings_table}"
+        f"<label for='by'>Human Reviewer</label>"
+        f"<input type='text' id='by' name='by' list='team' required>"
+        f"<datalist id='team'>{team}</datalist>"
+        f"<label for='overall'>Nota general</label>"
+        f"<textarea id='overall' name='overall_reason' "
+        f"placeholder='Resumen de revisión'></textarea>"
+        f"<button>Registrar decisiones de Gate 2</button></form></div>"
+    )
+
+
 @app.get("/runs/{cr}", response_class=HTMLResponse)
 def run_view(cr: str, msg: str = "", error: bool = False) -> HTMLResponse:
     run, state = load_run(cr)
@@ -156,8 +214,10 @@ def run_view(cr: str, msg: str = "", error: bool = False) -> HTMLResponse:
             f"<div class='card'><h2>Siguiente etapa automática</h2>"
             f"<form method='post' action='/runs/{cr}/next' onsubmit='busy(this)'>"
             f"<button>▶ {STAGE_LABELS[stage]}</button>"
-            f"<p class='muted'>Llama a Gemini; puede tardar 1–5 min.</p></form></div>"
+            f"<p class='muted'>Puede tardar 1–5 min si llama a Gemini.</p></form></div>"
         )
+    elif stage == "await_review":
+        action = _render_review_gate_form(cr, run)
     elif stage in WAITING_GATE:
         gate = WAITING_GATE[stage]
         radios = "".join(
@@ -184,7 +244,10 @@ def run_view(cr: str, msg: str = "", error: bool = False) -> HTMLResponse:
             f"<button>Registrar decisión</button></form></div>"
         )
     else:
-        action = "<div class='card muted'>Siguiente etapa: Coder (todavía no implementado).</div>"
+        action = (
+            "<div class='card muted'>Revisión aprobada. "
+            "Siguiente etapa: Consolidación de Evidencia (Fase 2).</div>"
+        )
 
     log = "".join(
         f"<tr><td>{html.escape(d['recorded_at'][:16].replace('T', ' '))}</td>"
@@ -252,6 +315,26 @@ def decision(
     except SystemExit as rule:
         return back(cr, str(rule), True)
     return back(cr, f"Decisión registrada: {gate} {decision.upper()} por {by}.", False)
+
+
+@app.post("/runs/{cr}/review-decisions")
+async def review_decisions(cr: str, request: Request) -> RedirectResponse:
+    run, state = load_run(cr)
+    if next_stage(run, state) != "await_review":
+        return back(cr, "El gate 'review' no está esperando una decisión.", True)
+    form = await request.form()
+    by = str(form.get("by", ""))
+    overall_reason = str(form.get("overall_reason", ""))
+    decisions: dict[str, tuple[str, str]] = {}
+    for key, value in form.items():
+        if key.startswith("dec_"):
+            fid = key[4:]
+            decisions[fid] = (str(value), str(form.get(f"rsn_{fid}", "")))
+    try:
+        record_finding_decisions(run, by, decisions, overall_reason)
+    except SystemExit as rule:
+        return back(cr, str(rule), True)
+    return back(cr, f"Decisiones de Gate 2 registradas por {by}.", False)
 
 
 @app.post("/runs/{cr}/next")

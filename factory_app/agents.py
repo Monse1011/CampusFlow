@@ -13,7 +13,22 @@ from .prompts import (
     SECURITY_INSTRUCTION,
     TEST_ANALYST_INSTRUCTION,
 )
-from .tools import list_repo_files, read_repo_file, run_baseline_verification, write_run_evidence
+from .tools import (
+    edit_product_file,
+    inspect_git_diff,
+    list_repo_files,
+    read_repo_file,
+    read_security_scan_summary,
+    run_baseline_verification,
+    search_repo_text,
+    write_product_file,
+    write_product_test_file,
+    write_run_evidence,
+)
+
+# Normalize GEMINI_API_KEY (SPEC) and GOOGLE_API_KEY (ADK) so either works locally.
+if os.environ.get("GEMINI_API_KEY") and not os.environ.get("GOOGLE_API_KEY"):
+    os.environ["GOOGLE_API_KEY"] = os.environ["GEMINI_API_KEY"]
 
 # Free Tier returns 429/503 under load: exponential backoff instead of failing the run,
 # and a per-request timeout so an overloaded model fails visibly (worst case ~5 min).
@@ -25,7 +40,7 @@ GEMINI_MODEL = Gemini(
     ),
     client_kwargs={"http_options": types.HttpOptions(timeout=60_000)},
 )
-READ_TOOLS = [list_repo_files, read_repo_file]
+READ_TOOLS = [list_repo_files, read_repo_file, search_repo_text]
 
 intake_agent = LlmAgent(
     name="IntakeAgent",
@@ -48,18 +63,29 @@ planner_agent = LlmAgent(
 coder_agent = LlmAgent(
     name="CoderAgent",
     model=GEMINI_MODEL,
-    description="Implements an approved plan. Write tooling is intentionally absent in starter.",
+    description="Implements only a human-approved plan inside campusflow/ and tests/product/.",
     instruction=CODER_INSTRUCTION,
-    tools=READ_TOOLS,
+    tools=[
+        *READ_TOOLS,
+        inspect_git_diff,
+        write_product_file,
+        edit_product_file,
+        run_baseline_verification,
+    ],
     output_key="coder_report",
 )
 
 test_analyst_agent = LlmAgent(
     name="TestAnalystAgent",
     model=GEMINI_MODEL,
-    description="Finds test gaps and interprets deterministic verification evidence.",
+    description="Finds test gaps and adds authorized product tests without editing app code.",
     instruction=TEST_ANALYST_INSTRUCTION,
-    tools=[*READ_TOOLS, run_baseline_verification],
+    tools=[
+        *READ_TOOLS,
+        inspect_git_diff,
+        write_product_test_file,
+        run_baseline_verification,
+    ],
     output_key="test_analysis",
 )
 
@@ -68,7 +94,7 @@ reviewer_agent = LlmAgent(
     model=GEMINI_MODEL,
     description="Independent read-only software reviewer.",
     instruction=REVIEWER_INSTRUCTION,
-    tools=READ_TOOLS,
+    tools=[*READ_TOOLS, inspect_git_diff],
     output_key="review_report",
 )
 
@@ -77,7 +103,7 @@ security_agent = LlmAgent(
     model=GEMINI_MODEL,
     description="Independent read-only security reviewer.",
     instruction=SECURITY_INSTRUCTION,
-    tools=READ_TOOLS,
+    tools=[*READ_TOOLS, inspect_git_diff, read_security_scan_summary],
     output_key="security_report",
 )
 
@@ -86,6 +112,16 @@ evidence_agent = LlmAgent(
     model=GEMINI_MODEL,
     description="Consolidates evidence without making the final release decision.",
     instruction=EVIDENCE_INSTRUCTION,
-    tools=[*READ_TOOLS, write_run_evidence],
+    tools=[*READ_TOOLS, inspect_git_diff, write_run_evidence],
     output_key="evidence_summary",
 )
+
+ALL_AGENTS = [
+    intake_agent,
+    planner_agent,
+    coder_agent,
+    test_analyst_agent,
+    reviewer_agent,
+    security_agent,
+    evidence_agent,
+]

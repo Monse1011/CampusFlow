@@ -18,7 +18,7 @@ REQUIRED_EVIDENCE = {
     "requirements": ["01-intake-report.md"],
     "plan": ["02-plan.md"],
     "review": ["06-review-report.md", "07-security-report.md"],
-    "release": ["factory-run.json", "traceability.md"],
+    "release": ["12-evidence-summary.md", "traceability.md", "factory-run.json"],
 }
 VALID_DECISIONS = {"APPROVED", "MODIFIED", "REJECTED", "DEFERRED"}
 PASSED = {"APPROVED", "MODIFIED"}
@@ -53,6 +53,15 @@ def record_decision(run: Path, gate: str, decision: str, by: str, reason: str) -
         "recorded_at": datetime.now(timezone.utc).isoformat(),
     }
     state["human_gates"][gate] = decision
+    if gate == "requirements" and decision in PASSED:
+        state["status"] = "PLANNING_READY"
+    elif gate == "plan" and decision in PASSED:
+        state["status"] = "IMPLEMENTATION_READY"
+    elif gate == "plan" and decision == "REJECTED":
+        state["status"] = "PLAN_REJECTED"
+    elif gate == "release":
+        state["status"] = "READY_FOR_HUMAN_MERGE" if decision in PASSED else "RELEASE_BLOCKED"
+
     # Keep every decision so a REJECTED -> APPROVED sequence stays auditable.
     state.setdefault("decision_log", []).append(evidence)
     state_path.write_text(json.dumps(state, indent=2), encoding="utf-8")

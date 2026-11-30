@@ -1,0 +1,50 @@
+rules:
+  - id: campusflow-sqlite-string-interpolation
+    languages: [python]
+    severity: ERROR
+    message: >
+      Potential SQL injection: pass parameters as a tuple instead of formatting SQL strings.
+    patterns:
+      - pattern-either:
+          - pattern: $CONN.execute(f"...", ...)
+          - pattern: $CONN.execute("..." + $X, ...)
+          - pattern: $CONN.execute("..." % $X, ...)
+          - pattern: $CONN.execute("...".format(...), ...)
+          - pattern: $CONN.executescript(f"...")
+
+  - id: campusflow-subprocess-shell-true
+    languages: [python]
+    severity: ERROR
+    message: >
+      Avoid shell=True in subprocess calls; pass an explicit argument list instead.
+    pattern: subprocess.$FUNC(..., shell=True, ...)
+
+  - id: campusflow-dangerous-eval-exec
+    languages: [python]
+    severity: ERROR
+    message: Dynamic code execution with eval() or exec() is forbidden.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+
+  - id: campusflow-hardcoded-google-api-key
+    languages: [python]
+    severity: ERROR
+    message: Hardcoded Google API key detected in Python source.
+    pattern-regex: AIza[0-9A-Za-z_-]{35}
+
+  - id: campusflow-client-owner-trust-warning
+    languages: [python]
+    severity: WARNING
+    paths:
+      include:
+        - campusflow/api.py
+    message: >
+      Authorization must live in CampusFlowService using stored ownership, not API layer checks.
+    pattern-either:
+      - pattern: |
+          if $PAYLOAD.owner_id == ...:
+              ...
+      - pattern: |
+          if $PAYLOAD.role == ...:
+              ...

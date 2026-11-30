@@ -66,3 +66,39 @@ def test_file_view_escapes_html_and_blocks_other_paths(client):
     assert "<script>alert(1)</script>" not in body
     assert client.get("/runs/CR-001/files/..%2F..%2F.env").status_code == 404
     assert client.get("/runs/..%2F.env").status_code == 404
+
+
+def test_review_gate_form_records_per_finding_decisions(client, run):
+    for name in (
+        "02-plan.md",
+        "04-coder-report.md",
+        "04b-test-analysis.md",
+        "05-verification.txt",
+    ):
+        (run / name).write_text("ok")
+    (run / "06-review-report.md").write_text("- RF-01 [MUST FIX]: Validate capacity edge case")
+    (run / "07-security-report.md").write_text("SECURITY_STATUS: PASS")
+    state = json.loads((run / "factory-state.json").read_text())
+    state["human_gates"]["requirements"] = "APPROVED"
+    state["human_gates"]["plan"] = "APPROVED"
+    state["status"] = "AWAITING_REVIEW_DECISION"
+    (run / "factory-state.json").write_text(json.dumps(state))
+
+    page = client.get("/runs/CR-001").text
+    assert "Human Reviewer (Gate 2)" in page
+    assert "RF-01" in page
+
+    resp = client.post(
+        "/runs/CR-001/review-decisions",
+        data={
+            "by": "Osmar",
+            "dec_RF-01": "ACCEPTED",
+            "rsn_RF-01": "Fix boundary check",
+            "overall_reason": "Apply RF-01",
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code == 303
+    updated = json.loads((run / "factory-state.json").read_text())
+    assert updated["blocking_fixes_pending"] == ["RF-01"]
+    assert updated["fix_phase"] == "coder_fix"
