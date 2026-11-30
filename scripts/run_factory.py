@@ -150,10 +150,14 @@ def _capture_git_diff(run: Path, filename: str = "04-git.diff") -> str:
     return combined
 
 
-def save_trace(run: Path, agent_name: str, calls: list[dict]) -> None:
+def save_trace(run: Path, agent_name: str, calls: list[dict], model_name: str = "") -> None:
     path = run / "context-trace.json"
     trace = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
-    trace.append({"agent": agent_name, "model": GEMINI_MODEL.model, "tool_calls": calls})
+    trace.append({
+        "agent": agent_name,
+        "model": model_name or GEMINI_MODEL.model,
+        "tool_calls": calls,
+    })
     path.write_text(json.dumps(trace, indent=2), encoding="utf-8")
 
 
@@ -224,7 +228,7 @@ def stage_test_analyst(run: Path, state: dict) -> None:
     analysis, calls = asyncio.run(run_agent(test_analyst_agent, message, {}))
     (run / "04b-test-analysis.md").write_text(analysis, encoding="utf-8")
     _capture_git_diff(run, "04-git.diff")
-    save_trace(run, test_analyst_agent.name, calls)
+    save_trace(run, test_analyst_agent.name, calls, test_analyst_agent.model.model)
     state["status"] = "TEST_ANALYSIS_COMPLETE"
 
 

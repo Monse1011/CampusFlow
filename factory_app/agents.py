@@ -32,14 +32,16 @@ if os.environ.get("GEMINI_API_KEY") and not os.environ.get("GOOGLE_API_KEY"):
 
 # Free Tier returns 429/503 under load: exponential backoff instead of failing the run,
 # and a per-request timeout so an overloaded model fails visibly (worst case ~5 min).
-# FACTORY_MODEL switches model without code changes when the reference model is overloaded.
-GEMINI_MODEL = Gemini(
-    model=os.environ.get("FACTORY_MODEL", "gemini-3.8-flash"),
-    retry_options=types.HttpRetryOptions(
-        attempts=4, initial_delay=5, max_delay=60, http_status_codes=[429, 500, 503, 504]
-    ),
-    client_kwargs={"http_options": types.HttpOptions(timeout=60_000)},
+# FACTORY_MODEL / FACTORY_LITE_MODEL switch models without code changes under quota/load.
+_RETRY = types.HttpRetryOptions(
+    attempts=4, initial_delay=5, max_delay=60, http_status_codes=[429, 500, 503, 504]
 )
+_CLIENT_KWARGS = {"http_options": types.HttpOptions(timeout=60_000)}
+_STANDARD_NAME = os.environ.get("FACTORY_MODEL", "gemini-3.8-flash")
+_LITE_NAME = os.environ.get("FACTORY_LITE_MODEL") or _STANDARD_NAME
+
+GEMINI_MODEL = Gemini(model=_STANDARD_NAME, retry_options=_RETRY, client_kwargs=_CLIENT_KWARGS)
+LITE_GEMINI_MODEL = Gemini(model=_LITE_NAME, retry_options=_RETRY, client_kwargs=_CLIENT_KWARGS)
 READ_TOOLS = [list_repo_files, read_repo_file, search_repo_text]
 
 intake_agent = LlmAgent(
@@ -77,7 +79,7 @@ coder_agent = LlmAgent(
 
 test_analyst_agent = LlmAgent(
     name="TestAnalystAgent",
-    model=GEMINI_MODEL,
+    model=LITE_GEMINI_MODEL,
     description="Finds test gaps and adds authorized product tests without editing app code.",
     instruction=TEST_ANALYST_INSTRUCTION,
     tools=[
@@ -109,7 +111,7 @@ security_agent = LlmAgent(
 
 evidence_agent = LlmAgent(
     name="EvidenceAgent",
-    model=GEMINI_MODEL,
+    model=LITE_GEMINI_MODEL,
     description="Consolidates evidence without making the final release decision.",
     instruction=EVIDENCE_INSTRUCTION,
     tools=[*READ_TOOLS, inspect_git_diff, write_run_evidence],

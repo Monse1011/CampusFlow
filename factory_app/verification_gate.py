@@ -59,6 +59,7 @@ def check_anti_tampering(
     root: Path = REPO_ROOT,
     *,
     allow_xfail_removal: bool = False,
+    allow_test_replacement: bool = False,
 ) -> list[str]:
     """Detect forbidden edits to requirements/spec or weakened/deleted tests."""
     if not snapshot:
@@ -78,6 +79,8 @@ def check_anti_tampering(
             continue
         missing = sorted(set(expected_names) - set(current_tests[rel]))
         if missing:
+            if allow_test_replacement and len(current_tests[rel]) >= len(expected_names):
+                continue
             errors.append(f"Existing tests deleted in {rel}: {missing}")
 
     baseline_xfails = int(snapshot.get("xfail_count", 0))
@@ -113,11 +116,13 @@ def run_verification_gate(
     plan_path = run / "02-plan.md"
     plan_text = plan_path.read_text(encoding="utf-8") if plan_path.is_file() else ""
     allow_xfail_removal = state.get("change_id") == "CR-003" or "xfail" in plan_text.lower()
+    allow_test_replacement = state.get("human_gates", {}).get("requirements") == "MODIFIED"
 
     tamper_errors = check_anti_tampering(
         state.get("baseline_snapshot"),
         root=root,
         allow_xfail_removal=allow_xfail_removal,
+        allow_test_replacement=allow_test_replacement,
     )
 
     commands = [
