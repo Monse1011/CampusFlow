@@ -1,7 +1,6 @@
 import pytest
 
 from campusflow.errors import (
-    CapacityReachedError,
     EventNotFoundError,
     InvalidEventError,
     RegistrationNotFoundError,
@@ -30,6 +29,7 @@ def test_register_when_space_is_available(service):
     event = service.create_event("Bachata Tech", 2, "owner-1")
     registration = service.register(event.id, "student-1")
     assert registration.user_id == "student-1"
+    assert registration.status == "ACTIVE"
 
 
 def test_registration_rejects_unknown_event(service):
@@ -37,11 +37,50 @@ def test_registration_rejects_unknown_event(service):
         service.register(999, "student-1")
 
 
-def test_registration_rejects_when_event_is_full(service):
+def test_registration_waitlists_when_event_is_full(service):
     event = service.create_event("Small Event", 1, "owner-1")
-    service.register(event.id, "student-1")
-    with pytest.raises(CapacityReachedError):
-        service.register(event.id, "student-2")
+    reg1 = service.register(event.id, "student-1")
+    assert reg1.status == "ACTIVE"
+
+    reg2 = service.register(event.id, "student-2")
+    assert reg2.status == "WAITLISTED"
+
+
+def test_cancel_active_registration_promotes_first_waitlisted(service):
+    event = service.create_event("Workshop", 1, "owner-1")
+    service.register(event.id, "student-1") # ACTIVE
+    reg2 = service.register(event.id, "student-2") # WAITLISTED
+    assert reg2.status == "WAITLISTED"
+
+    service.cancel(event.id, "student-1")
+    
+    # Verify student-2 is now promoted to ACTIVE
+    promoted = service.repository.get_registration(event.id, "student-2")
+    assert promoted.status == "ACTIVE"
+
+
+def test_waitlist_fifo_promotion_order(service):
+    event = service.create_event("FIFO Event", 1, "owner-1")
+    service.register(event.id, "student-1") # ACTIVE
+    service.register(event.id, "student-2") # WAITLISTED (1st)
+    service.register(event.id, "student-3") # WAITLISTED (2nd)
+
+    service.cancel(event.id, "student-1")
+
+    assert service.repository.get_registration(event.id, "student-2").status == "ACTIVE"
+    assert service.repository.get_registration(event.id, "student-3").status == "WAITLISTED"
+
+
+def test_cancel_waitlisted_user_does_not_promote_others(service):
+    event = service.create_event("Cancel Waitlist", 1, "owner-1")
+    service.register(event.id, "student-1") # ACTIVE
+    service.register(event.id, "student-2") # WAITLISTED
+    service.register(event.id, "student-3") # WAITLISTED
+
+    service.cancel(event.id, "student-2") # cancel waitlisted
+
+    assert service.repository.get_registration(event.id, "student-1").status == "ACTIVE"
+    assert service.repository.get_registration(event.id, "student-3").status == "WAITLISTED"
 
 
 def test_cancel_existing_registration(service):

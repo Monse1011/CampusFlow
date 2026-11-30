@@ -1,0 +1,9 @@
+{
+  "change_id": "CR-001",
+  "gate": "plan",
+  "decision": "APPROVED",
+  "reason": "Plan TASK-01..TASK-05 cumple arquitectura API->Service->Repository y reglas aprobadas por PO (201 ACTIVE/WAITLISTED, FIFO, sin limite).",
+  "recorded_by": "Ashley",
+  "role": "Tech Lead",
+  "recorded_at": "2026-11-30T19:43:48.962177+00:00"
+}

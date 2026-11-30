@@ -1,0 +1,257 @@
+# git status
+ M campusflow/api.py
+ M campusflow/domain.py
+ M campusflow/repository.py
+ M campusflow/service.py
+ M tests/product/test_service.py
+?? tests/product/test_cr_001_gaps.py
+
+# git diff
+diff --git a/campusflow/api.py b/campusflow/api.py
+index 06883c3..2c0fb24 100644
+--- a/campusflow/api.py
++++ b/campusflow/api.py
+@@ -3,7 +3,6 @@ from pydantic import BaseModel, Field
+ 
+ from .errors import (
+     CampusFlowError,
+-    CapacityReachedError,
+     EventNotFoundError,
+     RegistrationNotFoundError,
+ )
+@@ -41,8 +40,6 @@ def register(event_id: int, payload: RegistrationCreate):
+         return service.register(event_id, payload.user_id)
+     except EventNotFoundError as exc:
+         raise HTTPException(404, str(exc)) from exc
+-    except CapacityReachedError as exc:
+-        raise HTTPException(409, str(exc)) from exc
+     except CampusFlowError as exc:
+         raise HTTPException(400, str(exc)) from exc
+ 
+diff --git a/campusflow/domain.py b/campusflow/domain.py
+index 4492c21..8e89c1a 100644
+--- a/campusflow/domain.py
++++ b/campusflow/domain.py
+@@ -13,3 +13,4 @@ class Event:
+ class Registration:
+     event_id: int
+     user_id: str
++    status: str = "ACTIVE"
+diff --git a/campusflow/repository.py b/campusflow/repository.py
+index ebac800..cbe3657 100644
+--- a/campusflow/repository.py
++++ b/campusflow/repository.py
+@@ -25,6 +25,7 @@ class SQLiteCampusFlowRepository:
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 event_id INTEGER NOT NULL,
+                 user_id TEXT NOT NULL,
++                status TEXT NOT NULL DEFAULT 'ACTIVE',
+                 FOREIGN KEY(event_id) REFERENCES events(id)
+             );
+             """
+@@ -53,20 +54,62 @@ class SQLiteCampusFlowRepository:
+         ).fetchall()
+         return [Event(r["id"], r["title"], r["capacity"], r["owner_id"]) for r in rows]
+ 
+-    def add_registration(self, event_id: int, user_id: str) -> Registration:
+-        # Deliberate starter gap: duplicate registration is currently possible.
++    def add_registration(
++        self, event_id: int, user_id: str, status: str = "ACTIVE"
++    ) -> Registration:
+         self.connection.execute(
+-            "INSERT INTO registrations(event_id, user_id) VALUES (?, ?)", (event_id, user_id)
++            "INSERT INTO registrations(event_id, user_id, status) VALUES (?, ?, ?)",
++            (event_id, user_id, status),
+         )
+         self.connection.commit()
+-        return Registration(event_id, user_id)
++        return Registration(event_id, user_id, status)
+ 
+     def count_registrations(self, event_id: int) -> int:
+         row = self.connection.execute(
+-            "SELECT COUNT(*) AS count FROM registrations WHERE event_id = ?", (event_id,)
++            "SELECT COUNT(*) AS count FROM registrations WHERE event_id = ?",
++            (event_id,),
++        ).fetchone()
++        return int(row["count"])
++
++    def count_active_registrations(self, event_id: int) -> int:
++        row = self.connection.execute(
++            "SELECT COUNT(*) AS count FROM registrations "
++            "WHERE event_id = ? AND status = 'ACTIVE'",
++            (event_id,),
+         ).fetchone()
+         return int(row["count"])
+ 
++    def get_registration(self, event_id: int, user_id: str) -> Registration | None:
++        row = self.connection.execute(
++            "SELECT event_id, user_id, status FROM registrations "
++            "WHERE event_id = ? AND user_id = ?",
++            (event_id, user_id),
++        ).fetchone()
++        if row is None:
++            return None
++        return Registration(row["event_id"], row["user_id"], row["status"])
++
++    def get_next_waitlisted_user(self, event_id: int) -> Registration | None:
++        row = self.connection.execute(
++            "SELECT event_id, user_id, status FROM registrations "
++            "WHERE event_id = ? AND status = 'WAITLISTED' "
++            "ORDER BY id ASC LIMIT 1",
++            (event_id,),
++        ).fetchone()
++        if row is None:
++            return None
++        return Registration(row["event_id"], row["user_id"], row["status"])
++
++    def update_registration_status(
++        self, event_id: int, user_id: str, status: str
++    ) -> bool:
++        cursor = self.connection.execute(
++            "UPDATE registrations SET status = ? WHERE event_id = ? AND user_id = ?",
++            (status, event_id, user_id),
++        )
++        self.connection.commit()
++        return cursor.rowcount > 0
++
+     def has_registration(self, event_id: int, user_id: str) -> bool:
+         row = self.connection.execute(
+             "SELECT 1 FROM registrations WHERE event_id = ? AND user_id = ? LIMIT 1",
+@@ -76,14 +119,16 @@ class SQLiteCampusFlowRepository:
+ 
+     def remove_registration(self, event_id: int, user_id: str) -> bool:
+         cursor = self.connection.execute(
+-            "DELETE FROM registrations WHERE event_id = ? AND user_id = ?", (event_id, user_id)
++            "DELETE FROM registrations WHERE event_id = ? AND user_id = ?",
++            (event_id, user_id),
+         )
+         self.connection.commit()
+         return cursor.rowcount > 0
+ 
+     def list_registrations(self, event_id: int) -> list[Registration]:
+         rows = self.connection.execute(
+-            "SELECT event_id, user_id FROM registrations WHERE event_id = ? ORDER BY id",
++            "SELECT event_id, user_id, status FROM registrations "
++            "WHERE event_id = ? ORDER BY id",
+             (event_id,),
+         ).fetchall()
+-        return [Registration(r["event_id"], r["user_id"]) for r in rows]
++        return [Registration(r["event_id"], r["user_id"], r["status"]) for r in rows]
+diff --git a/campusflow/service.py b/campusflow/service.py
+index 47628a0..d6061fb 100644
+--- a/campusflow/service.py
++++ b/campusflow/service.py
+@@ -1,5 +1,4 @@
+ from .errors import (
+-    CapacityReachedError,
+     EventNotFoundError,
+     InvalidEventError,
+     RegistrationNotFoundError,
+@@ -27,15 +26,27 @@ class CampusFlowService:
+         event = self.repository.get_event(event_id)
+         if event is None:
+             raise EventNotFoundError(f"event {event_id} not found")
+-        if self.repository.count_registrations(event_id) >= event.capacity:
+-            raise CapacityReachedError(f"event {event_id} is full")
+-        # Deliberate gap for CR-003: no duplicate check yet.
+-        return self.repository.add_registration(event_id, user_id)
++        
++        active_count = self.repository.count_active_registrations(event_id)
++        status = "ACTIVE" if active_count < event.capacity else "WAITLISTED"
++        
++        return self.repository.add_registration(event_id, user_id, status)
+ 
+     def cancel(self, event_id: int, user_id: str) -> None:
+         if self.repository.get_event(event_id) is None:
+             raise EventNotFoundError(f"event {event_id} not found")
+-        if not self.repository.remove_registration(event_id, user_id):
++        
++        registration = self.repository.get_registration(event_id, user_id)
++        if registration is None:
+             raise RegistrationNotFoundError(
+                 f"user {user_id!r} is not registered for event {event_id}"
+             )
++        
++        self.repository.remove_registration(event_id, user_id)
++
++        if registration.status == "ACTIVE":
++            next_waitlisted = self.repository.get_next_waitlisted_user(event_id)
++            if next_waitlisted is not None:
++                self.repository.update_registration_status(
++                    event_id, next_waitlisted.user_id, "ACTIVE"
++                )
+diff --git a/tests/product/test_service.py b/tests/product/test_service.py
+index 257dfe5..bf16a11 100644
+--- a/tests/product/test_service.py
++++ b/tests/product/test_service.py
+@@ -1,7 +1,6 @@
+ import pytest
+ 
+ from campusflow.errors import (
+-    CapacityReachedError,
+     EventNotFoundError,
+     InvalidEventError,
+     RegistrationNotFoundError,
+@@ -30,6 +29,7 @@ def test_register_when_space_is_available(service):
+     event = service.create_event("Bachata Tech", 2, "owner-1")
+     registration = service.register(event.id, "student-1")
+     assert registration.user_id == "student-1"
++    assert registration.status == "ACTIVE"
+ 
+ 
+ def test_registration_rejects_unknown_event(service):
+@@ -37,11 +37,50 @@ def test_registration_rejects_unknown_event(service):
+         service.register(999, "student-1")
+ 
+ 
+-def test_registration_rejects_when_event_is_full(service):
++def test_registration_waitlists_when_event_is_full(service):
+     event = service.create_event("Small Event", 1, "owner-1")
+-    service.register(event.id, "student-1")
+-    with pytest.raises(CapacityReachedError):
+-        service.register(event.id, "student-2")
++    reg1 = service.register(event.id, "student-1")
++    assert reg1.status == "ACTIVE"
++
++    reg2 = service.register(event.id, "student-2")
++    assert reg2.status == "WAITLISTED"
++
++
++def test_cancel_active_registration_promotes_first_waitlisted(service):
++    event = service.create_event("Workshop", 1, "owner-1")
++    service.register(event.id, "student-1") # ACTIVE
++    reg2 = service.register(event.id, "student-2") # WAITLISTED
++    assert reg2.status == "WAITLISTED"
++
++    service.cancel(event.id, "student-1")
++    
++    # Verify student-2 is now promoted to ACTIVE
++    promoted = service.repository.get_registration(event.id, "student-2")
++    assert promoted.status == "ACTIVE"
++
++
++def test_waitlist_fifo_promotion_order(service):
++    event = service.create_event("FIFO Event", 1, "owner-1")
++    service.register(event.id, "student-1") # ACTIVE
++    service.register(event.id, "student-2") # WAITLISTED (1st)
++    service.register(event.id, "student-3") # WAITLISTED (2nd)
++
++    service.cancel(event.id, "student-1")
++
++    assert service.repository.get_registration(event.id, "student-2").status == "ACTIVE"
++    assert service.repository.get_registration(event.id, "student-3").status == "WAITLISTED"
++
++
++def test_cancel_waitlisted_user_does_not_promote_others(service):
++    event = service.create_event("Cancel Waitlist", 1, "owner-1")
++    service.register(event.id, "student-1") # ACTIVE
++    service.register(event.id, "student-2") # WAITLISTED
++    service.register(event.id, "student-3") # WAITLISTED
++
++    service.cancel(event.id, "student-2") # cancel waitlisted
++
++    assert service.repository.get_registration(event.id, "student-1").status == "ACTIVE"
++    assert service.repository.get_registration(event.id, "student-3").status == "WAITLISTED"
+ 
+ 
+ def test_cancel_existing_registration(service):

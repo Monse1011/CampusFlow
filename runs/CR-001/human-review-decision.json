@@ -1,0 +1,10 @@
+{
+  "change_id": "CR-001",
+  "gate": "review",
+  "decision": "APPROVED",
+  "reason": "Verificacion determinista PASS (44 passed, 1 xfailed, ruff, secret_scan, semgrep, pip-audit); ReviewerAgent y SecurityAgent PASS sin hallazgos bloqueantes.",
+  "recorded_by": "Osmar",
+  "role": "Human Reviewer",
+  "recorded_at": "2026-11-30T20:02:00.667551+00:00",
+  "finding_decisions": []
+}
