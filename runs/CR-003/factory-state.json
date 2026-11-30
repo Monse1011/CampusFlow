@@ -1,0 +1,123 @@
+{
+  "change_id": "CR-003",
+  "created_at": "2026-11-30T20:20:47.784691+00:00",
+  "status": "READY_FOR_HUMAN_MERGE",
+  "human_gates": {
+    "requirements": "MODIFIED",
+    "plan": "APPROVED",
+    "review": "APPROVED",
+    "release": "APPROVED"
+  },
+  "verification": {
+    "status": "PASS",
+    "tests": 48,
+    "passed": 48,
+    "failed": 0,
+    "xfailed": 0,
+    "lint": "PASS",
+    "secret_scan": "PASS",
+    "tamper_errors": [],
+    "report_file": "05-verification.txt"
+  },
+  "review": {
+    "status": "PASS"
+  },
+  "security": {
+    "status": "PASS",
+    "high": 0,
+    "medium": 0
+  },
+  "iterations": 1,
+  "intake": "PROCEED",
+  "decision_log": [
+    {
+      "change_id": "CR-003",
+      "gate": "requirements",
+      "decision": "MODIFIED",
+      "reason": "Rechazar registro duplicado del mismo usuario en un evento (tanto si ya esta ACTIVE como WAITLISTED) con excepcion clara en Service (409 Conflict en API), indice/constraint UNIQUE(event_id, user_id) en SQLite, y convertir tests/product/test_known_gaps.py de xfail a prueba de regresion PASS (verificando ademas que el intento duplicado no consuma capacidad).",
+      "recorded_by": "Ashley",
+      "role": "Product Owner",
+      "recorded_at": "2026-11-30T20:21:24.630123+00:00"
+    },
+    {
+      "change_id": "CR-003",
+      "gate": "plan",
+      "decision": "APPROVED",
+      "reason": "Plan TASK-01..TASK-03 cumple Service + DB UNIQUE(event_id, user_id), HTTP 409 y conversion xfail->PASS en test_known_gaps.py.",
+      "recorded_by": "Osmar",
+      "role": "Tech Lead",
+      "recorded_at": "2026-11-30T20:22:20.233158+00:00"
+    },
+    {
+      "change_id": "CR-003",
+      "gate": "review",
+      "decision": "APPROVED",
+      "reason": "Gate 2 aprobado: bug de duplicados corregido, xfail convertido a PASS (48 passed, 0 xfailed).",
+      "recorded_by": "Monserrat",
+      "role": "Human Reviewer",
+      "recorded_at": "2026-11-30T20:26:33.481771+00:00",
+      "finding_decisions": [
+        {
+          "id": "RF-01",
+          "source": "review",
+          "severity": "OPTIONAL",
+          "decision": "DEFERRED",
+          "reason": "Informational PASS summary, no code changes required.",
+          "summary": "(OPTIONAL)**: The implementation correctly satisfies all acceptance criteria (`AC-CR003.1`, `AC-CR003.2`, `AC-CR003.3`, `AC-CR003.4`)."
+        }
+      ]
+    },
+    {
+      "change_id": "CR-003",
+      "gate": "release",
+      "decision": "APPROVED",
+      "reason": "CR-003 verificado (48 passed, 0 xfailed), traceability.md y factory-run.json consolidados. READY FOR HUMAN MERGE.",
+      "recorded_by": "Ashley",
+      "role": "Release Manager",
+      "recorded_at": "2026-11-30T20:26:38.025297+00:00"
+    }
+  ],
+  "baseline_snapshot": {
+    "doc_hashes": {
+      "docs/REQUIREMENTS.md": "3bffeeb8a7401028fce4e5206fb62504fe4ba3b6f9e27870019e11996539d300",
+      "docs/SPEC.md": "a852ba8f93e2ba3077b388767fd66f5a537fdf28d35beb7b74435c1f31298033",
+      "docs/ARCHITECTURE.md": "773e559376d836ab456ea0a9ce7daf00108b55fbfabe1ec79b0b0701ba471ad1",
+      "AGENTS.md": "8cac000c96a6e8bd97668e263c56bea664fadfe004b15e23255ae8020c840c17"
+    },
+    "product_tests": {
+      "tests/product/test_cr_001_gaps.py": [
+        "test_cr001_gaps_multiple_promotions_and_edge_cases"
+      ],
+      "tests/product/test_known_gaps.py": [
+        "test_duplicate_registration_is_rejected"
+      ],
+      "tests/product/test_service.py": [
+        "test_create_and_list_event",
+        "test_event_capacity_must_be_positive",
+        "test_register_when_space_is_available",
+        "test_registration_rejects_unknown_event",
+        "test_registration_waitlists_when_event_is_full",
+        "test_cancel_active_registration_promotes_first_waitlisted",
+        "test_waitlist_fifo_promotion_order",
+        "test_cancel_waitlisted_user_does_not_promote_others",
+        "test_cancel_existing_registration",
+        "test_cancel_missing_registration_is_clear"
+      ]
+    },
+    "xfail_count": 1
+  },
+  "verification_status": "PASS",
+  "verify_retries": 0,
+  "blocking_fixes_pending": [],
+  "fix_phase": "done",
+  "finding_decisions": [
+    {
+      "id": "RF-01",
+      "source": "review",
+      "severity": "OPTIONAL",
+      "decision": "DEFERRED",
+      "reason": "Informational PASS summary, no code changes required.",
+      "summary": "(OPTIONAL)**: The implementation correctly satisfies all acceptance criteria (`AC-CR003.1`, `AC-CR003.2`, `AC-CR003.3`, `AC-CR003.4`)."
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "change_id": "CR-003",
+  "gate": "plan",
+  "decision": "APPROVED",
+  "reason": "Plan TASK-01..TASK-03 cumple Service + DB UNIQUE(event_id, user_id), HTTP 409 y conversion xfail->PASS en test_known_gaps.py.",
+  "recorded_by": "Osmar",
+  "role": "Tech Lead",
+  "recorded_at": "2026-11-30T20:22:20.233158+00:00"
+}

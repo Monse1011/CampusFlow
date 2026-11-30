@@ -1,0 +1,9 @@
+{
+  "change_id": "CR-003",
+  "gate": "release",
+  "decision": "APPROVED",
+  "reason": "CR-003 verificado (48 passed, 0 xfailed), traceability.md y factory-run.json consolidados. READY FOR HUMAN MERGE.",
+  "recorded_by": "Ashley",
+  "role": "Release Manager",
+  "recorded_at": "2026-11-30T20:26:38.025297+00:00"
+}

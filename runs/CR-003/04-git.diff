@@ -1,0 +1,140 @@
+# git status
+ M campusflow/api.py
+ M campusflow/errors.py
+ M campusflow/repository.py
+ M campusflow/service.py
+ M tests/product/test_known_gaps.py
+?? tests/product/test_cr_003_gaps.py
+
+# git diff
+diff --git a/campusflow/api.py b/campusflow/api.py
+index 2c0fb24..6428b70 100644
+--- a/campusflow/api.py
++++ b/campusflow/api.py
+@@ -2,6 +2,7 @@ from fastapi import FastAPI, HTTPException
+ from pydantic import BaseModel, Field
+ 
+ from .errors import (
++    AlreadyRegisteredError,
+     CampusFlowError,
+     EventNotFoundError,
+     RegistrationNotFoundError,
+@@ -40,6 +41,8 @@ def register(event_id: int, payload: RegistrationCreate):
+         return service.register(event_id, payload.user_id)
+     except EventNotFoundError as exc:
+         raise HTTPException(404, str(exc)) from exc
++    except AlreadyRegisteredError as exc:
++        raise HTTPException(409, str(exc)) from exc
+     except CampusFlowError as exc:
+         raise HTTPException(400, str(exc)) from exc
+ 
+diff --git a/campusflow/errors.py b/campusflow/errors.py
+index 9b5e0ae..6dd80e1 100644
+--- a/campusflow/errors.py
++++ b/campusflow/errors.py
+@@ -16,3 +16,7 @@ class CapacityReachedError(CampusFlowError):
+ 
+ class RegistrationNotFoundError(CampusFlowError):
+     pass
++
++
++class AlreadyRegisteredError(CampusFlowError):
++    pass
+diff --git a/campusflow/repository.py b/campusflow/repository.py
+index cbe3657..8defc72 100644
+--- a/campusflow/repository.py
++++ b/campusflow/repository.py
+@@ -26,7 +26,8 @@ class SQLiteCampusFlowRepository:
+                 event_id INTEGER NOT NULL,
+                 user_id TEXT NOT NULL,
+                 status TEXT NOT NULL DEFAULT 'ACTIVE',
+-                FOREIGN KEY(event_id) REFERENCES events(id)
++                FOREIGN KEY(event_id) REFERENCES events(id),
++                UNIQUE(event_id, user_id)
+             );
+             """
+         )
+diff --git a/campusflow/service.py b/campusflow/service.py
+index d6061fb..bb75bdc 100644
+--- a/campusflow/service.py
++++ b/campusflow/service.py
+@@ -1,4 +1,5 @@
+ from .errors import (
++    AlreadyRegisteredError,
+     EventNotFoundError,
+     InvalidEventError,
+     RegistrationNotFoundError,
+@@ -27,10 +28,22 @@ class CampusFlowService:
+         if event is None:
+             raise EventNotFoundError(f"event {event_id} not found")
+         
++        if self.repository.has_registration(event_id, user_id):
++            raise AlreadyRegisteredError(
++                f"user {user_id!r} is already registered for event {event_id}"
++            )
++        
+         active_count = self.repository.count_active_registrations(event_id)
+         status = "ACTIVE" if active_count < event.capacity else "WAITLISTED"
+         
+-        return self.repository.add_registration(event_id, user_id, status)
++        try:
++            return self.repository.add_registration(event_id, user_id, status)
++        except Exception as exc:
++            if self.repository.has_registration(event_id, user_id):
++                raise AlreadyRegisteredError(
++                    f"user {user_id!r} is already registered for event {event_id}"
++                ) from exc
++            raise
+ 
+     def cancel(self, event_id: int, user_id: str) -> None:
+         if self.repository.get_event(event_id) is None:
+diff --git a/tests/product/test_known_gaps.py b/tests/product/test_known_gaps.py
+index f1ff178..7fe6619 100644
+--- a/tests/product/test_known_gaps.py
++++ b/tests/product/test_known_gaps.py
+@@ -1,13 +1,41 @@
+ import pytest
+ 
++from campusflow.errors import AlreadyRegisteredError
+ from campusflow.repository import SQLiteCampusFlowRepository
+ from campusflow.service import CampusFlowService
+ 
+ 
+-@pytest.mark.xfail(reason="Known baseline defect; CR-003 must fix duplicates", strict=True)
+ def test_duplicate_registration_is_rejected():
+     service = CampusFlowService(SQLiteCampusFlowRepository())
+-    event = service.create_event("Popular Event", 3, "owner-1")
+-    service.register(event.id, "student-1")
+-    service.register(event.id, "student-1")
++    event = service.create_event("Popular Event", 1, "owner-1")
++    
++    # AC-CR003.1: First registration succeeds
++    reg1 = service.register(event.id, "student-1")
++    assert reg1.status == "ACTIVE"
++    assert service.repository.count_active_registrations(event.id) == 1
++
++    # AC-CR003.2: Duplicate registration is rejected clearly with AlreadyRegisteredError
++    with pytest.raises(AlreadyRegisteredError):
++        service.register(event.id, "student-1")
++
++    # Verify duplicate attempt did not affect capacity or counts
+     assert len(service.repository.list_registrations(event.id)) == 1
++    assert service.repository.count_active_registrations(event.id) == 1
++
++    # Also test duplicate rejection when waitlisted
++    event2 = service.create_event("Waitlist Event", 1, "owner-1")
++    service.register(event2.id, "student-1") # ACTIVE
++    service.register(event2.id, "student-2") # WAITLISTED
++
++    with pytest.raises(AlreadyRegisteredError):
++        service.register(event2.id, "student-1")
++    with pytest.raises(AlreadyRegisteredError):
++        service.register(event2.id, "student-2")
++
++    # AC-CR003.3: Different users can still register
++    event3 = service.create_event("Multi User Event", 2, "owner-1")
++    reg_a = service.register(event3.id, "student-1")
++    reg_b = service.register(event3.id, "student-2")
++    assert reg_a.status == "ACTIVE"
++    assert reg_b.status == "ACTIVE"
++    assert len(service.repository.list_registrations(event3.id)) == 2
