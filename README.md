@@ -129,16 +129,38 @@ PR Evidence
 
 CR-005 is intentionally ambiguous. A good factory must stop for clarification rather than inventing policy.
 
-## Intentionally incomplete
+## Completed Factory Capabilities (`entrega-03-final`)
 
-Students still have to implement:
+The factory now supports the complete end-to-end Human + AI workflow up to `READY_FOR_HUMAN_MERGE` (with no automatic merge):
 
-- the complete orchestrator;
-- bounded Coder write tools;
-- Git branch/diff/commit evidence;
-- security scanner integration;
-- human finding decisions;
-- fix -> reverify -> rereview;
-- release readiness;
-- traceability and `factory-run.json`;
-- expanded agent evals.
+1. **Bounded Agents & Contracts ([factory_app/contracts.py](factory_app/contracts.py)):** 7 explicit contracts (`IntakeAgent`, `PlannerAgent`, `CoderAgent`, `TestAnalystAgent`, `ReviewerAgent`, `SecurityAgent`, `EvidenceAgent`) enforced in `factory_app/tools.py`.
+2. **State Machine Orchestrator & Dashboard:** `scripts/run_factory.py <CR-ID> [--until-gate]` and `scripts/dashboard.py` (`http://127.0.0.1:8000`) advance one isolated ADK session per stage, persist checkpoints in `factory-state.json`, log context reads in `context-trace.json`, and fail over automatically across Free Tier Gemini models on `429`/`503`.
+3. **Deterministic Quality & Security Gates:** `factory_app/verification_gate.py` (anti-tampering SHA-256 + `pytest` + `ruff` + `secret_scan.py`) blocks `Reviewer` and `Security` on any failure; `factory_app/security_scans.py` runs `Semgrep` (`.semgrep/campusflow-rules.yml`), `pip-audit`, and `secret_scan.py`.
+4. **Human Gates 1a / 1b / 2 / 3 & Fix Loop:** `scripts/approve_gate.py` and `scripts/decide_findings.py` enforce gate ordering, required evidence, and `ACCEPTED/REJECTED/MODIFIED/DEFERRED` per-finding decisions triggering `coder_fix -> reverify -> rereview`.
+5. **Evidence & Traceability:** `factory_app/evidence.py` + `EvidenceAgent` produce `12-evidence-summary.md`, `traceability.md`, and `factory-run.json` for `CR-001`, `CR-002`, `CR-003`, `CR-004` (`READY_FOR_HUMAN_MERGE`) plus `CR-005` (`STOP -> human clarification -> Planner resume`).
+6. **Agent Evaluation (`E01`–`E06`):** Run all 6 evaluation scenarios and `agents-cli eval compare` via:
+   ```bash
+   uv run python scripts/run_factory_evals.py
+   ```
+   Results and `before/after` comparison are saved under `runs/evals/eval-report.md`.
+   *(Note: `agents-cli eval grade` v1.5.0 calls `google.cloud.storage.Client()` even for local metrics, which requires GCP ADC; therefore `scripts/run_factory_evals.py` executes the local `$0` AI Studio guardrail + LLM-judge graders in-process and feeds the results directly to `agents-cli eval compare`.)*
+
+## Live Defense Quickstart (`CR-006` Surprise CR)
+
+```bash
+# 1. Verify repo & security scanners
+uv run python scripts/verify_repo.py
+
+# 2. Launch local dashboard (includes "Nuevo Run / CR Sorpresa" form)
+uv run python scripts/dashboard.py
+
+# Or drive any surprise CR from CLI:
+uv run python scripts/run_factory.py CR-006
+uv run python scripts/approve_gate.py CR-006 requirements APPROVED "<PO>" "<reason>"
+uv run python scripts/run_factory.py CR-006
+uv run python scripts/approve_gate.py CR-006 plan APPROVED "<TL>" "<reason>"
+uv run python scripts/run_factory.py CR-006 --until-gate
+uv run python scripts/decide_findings.py CR-006 "<HR>" "<reason>"
+uv run python scripts/run_factory.py CR-006
+uv run python scripts/approve_gate.py CR-006 release APPROVED "<RM>" "<reason>"
+```

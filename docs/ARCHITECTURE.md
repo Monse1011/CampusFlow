@@ -75,7 +75,9 @@ El estado vive en `runs/<CR-ID>/factory-state.json`, no en la conversación.
 | `VERIFIED` | Reviewer + Security (sesiones aisladas) + Scanners | Fábrica + Tools |
 | `AWAITING_REVIEW_DECISION` | `decide_findings.py <CR> ...` | Human Reviewer |
 | `FIX_REQUIRED` | Coder Fix → Re-verify → Re-review | Fábrica |
-| `REVIEW_APPROVED` | Evidence consolidation (Fase 2) | Fábrica |
+| `REVIEW_APPROVED` | Evidence consolidation (`factory_app/evidence.py`) | Fábrica |
+| `AWAITING_RELEASE_DECISION` | `approve_gate.py <CR> release ...` | Release Manager |
+| `READY_FOR_HUMAN_MERGE` | Merge manual en Git por humano (fin del flujo automatizado) | Humano |
 
 ### Agentes
 
@@ -90,7 +92,7 @@ razonamiento de otro, solo los artifacts en `runs/<CR-ID>/`. Contratos formales 
 | Test Analyst | Gaps de pruebas: negativos, boundary, regresión | Lectura + `inspect_git_diff` + `write_product_test_file` + `run_baseline_verification` | Modificar código en `campusflow/`, debilitar tests, declarar PASS | `04b-test-analysis.md` + tests | Requiere cambiar código de la app | Activo |
 | Reviewer | Revisión independiente contra requisitos, arquitectura, diff y tests | Solo lectura + `inspect_git_diff` | Editar código, cambiar requisitos, hacer merge | `06-review-report.md` (RF-xx) | Evidencia insuficiente, conflicto de requisitos | Activo |
 | Security | SAST/SCA/secrets + riesgos de agentes | Solo lectura + `inspect_git_diff` + `read_security_scan_summary` | Editar código de la app | `07-security-report.md` (SEC-xx) | Hallazgo HIGH / scanner bloqueante | Activo |
-| Evidence | Consolida evidencia real del run | Lectura + `inspect_git_diff` + `write_run_evidence` | Inventar evidencia, decidir el release | `12-evidence-summary.md`, `traceability.md`, `factory-run.json` | Falta evidencia | Fase 2 |
+| Evidence | Consolida evidencia real del run | Lectura + `inspect_git_diff` + `write_run_evidence` | Inventar evidencia, decidir el release | `12-evidence-summary.md`, `traceability.md`, `factory-run.json` | Falta evidencia | Activo |
 
 Los permisos se imponen en código (`factory_app/tools.py` y `factory_app/contracts.py`): las lecturas están limitadas a `docs/`, `change_requests/`, `campusflow/`, `tests/` y `runs/`, y `.env*` nunca es accesible por ningún agente.
 

@@ -45,6 +45,7 @@ DEFAULT_FALLBACK_MODELS = (
     "gemini-3.5-flash",
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite-preview",
+    "gemini-flash-lite-latest",
 )
 
 GEMINI_MODEL = Gemini(model=_STANDARD_NAME, retry_options=_RETRY, client_kwargs=_CLIENT_KWARGS)
