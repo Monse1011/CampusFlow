@@ -1,0 +1,76 @@
+[
+  {
+    "agent": "IntakeAgent",
+    "model": "gemini-3.5-flash-lite",
+    "tool_calls": [
+      {
+        "tool": "list_repo_files",
+        "args": {}
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "change_requests/CR-005-ambiguous-priority.md"
+        }
+      }
+    ]
+  },
+  {
+    "agent": "PlannerAgent",
+    "model": "gemini-3.5-flash-lite",
+    "tool_calls": [
+      {
+        "tool": "list_repo_files",
+        "args": {}
+      },
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "waitlist"
+        }
+      },
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "role"
+        }
+      },
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "STAFF"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "campusflow/repository.py"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "campusflow/service.py"
+        }
+      },
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "user_role"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "campusflow/api.py"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "docs/REQUIREMENTS.md"
+        }
+      }
+    ]
+  }
+]

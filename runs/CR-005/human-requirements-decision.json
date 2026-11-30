@@ -1,0 +1,9 @@
+{
+  "change_id": "CR-005",
+  "gate": "requirements",
+  "decision": "MODIFIED",
+  "reason": "Aclaracion de Product Owner (Slide 16): los usuarios con rol STAFF tienen prioridad unicamente dentro de la lista de espera. STAFF se promueve antes que STUDENT y se conserva orden FIFO dentro de cada grupo. La prioridad nunca desplaza usuarios ACTIVE y el rol proviene de estado confiable del servidor.",
+  "recorded_by": "Osmar",
+  "role": "Product Owner",
+  "recorded_at": "2026-11-30T20:32:43.318044+00:00"
+}
