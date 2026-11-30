@@ -260,5 +260,25 @@
         }
       }
     ]
+  },
+  {
+    "agent": "EvidenceAgent",
+    "model": "gemini-3.5-flash-lite",
+    "tool_calls": [
+      {
+        "tool": "list_repo_files",
+        "args": {
+          "prefix": "runs/"
+        }
+      },
+      {
+        "tool": "write_run_evidence",
+        "args": {
+          "change_id": "CR-001",
+          "filename": "09-evidence-consolidation.md",
+          "content": "# Evidence Consolidation \u2014 CR-001 (Event Waitlist)\n\n## 1. Requirement Coverage\n- **Change Request:** CR-001 (Event Waitlist)\n- **Acceptance Criteria & Business Rules:** Fully covered and verified across domain, repository, service, API, and product tests (`tests/product/test_service.py`).\n  - AC-CR001.2 (Waitlisting when event is full): Covered.\n  - AC-CR001.3 (FIFO promotion order): Covered via `ORDER BY id ASC`.\n  - AC-CR001.4 (Cancellation of ACTIVE participant promotes first waitlisted): Covered.\n  - AC-CR001.5 (Backward compatibility / existing tests): Covered.\n  - Business Rule 2 (Cancelling a waitlisted user does not promote others): Covered.\n\n## 2. Verification Summary\n- **Test Suite:** 44 passed, 1 xfailed, 3 warnings in 0.42s (Pytest).\n- **Static Analysis:** `ruff check` passed with zero errors/warnings.\n- **Scanners & Deterministic Checks:**\n  - `secret_scan`: PASS (0 findings across 65 tracked files)\n  - `semgrep`: PASS (0 findings)\n  - `pip-audit`: PASS (0 vulnerabilities)\n  - Anti-tampering and Verification Gates: PASS.\n\n## 3. Review & Security Findings\n- **Review Report (`ReviewerAgent`):** PASS. Requirement alignment, API consistency, data model changes, and test coverage all verified and confirmed correct against existing patterns.\n- **Security Report (`SecurityAgent`):** PASS. Parameterized queries used correctly (no SQL injection), proper input validation/authorization in service layer, no secret exposure, and secure error handling.\n\n## 4. Human Decisions\n- **Reviewer:** Osmar\n- **Gate Decision:** APPROVED\n- **Reasoning:** Deterministic verification checks passed (`PASS`), review and security agents reported `PASS` with no blocking findings, and human review decisions record explicit approval.\n\n## 5. Remaining Risk\n- None identified in CR-001 implementation, verification, or security scans.\n\n## 6. Recommendation\n- **Recommendation:** **READY** for final release manager / human release decision.\n"
+        }
+      }
+    ]
   }
 ]

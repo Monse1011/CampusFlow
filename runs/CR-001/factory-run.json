@@ -1,0 +1,119 @@
+{
+  "change_id": "CR-001",
+  "status": "READY_FOR_HUMAN_MERGE",
+  "base_commit": "9290abd",
+  "models_used": [
+    "gemini-3-flash-preview",
+    "gemini-3.1-flash-lite-preview",
+    "gemini-3.5-flash-lite"
+  ],
+  "context_tool_calls": 41,
+  "requirements": "MODIFIED",
+  "plan": "APPROVED",
+  "implementation": "COMPLETE",
+  "test_analysis": "COMPLETE",
+  "changed_files": [
+    "campusflow/api.py",
+    "campusflow/domain.py",
+    "campusflow/repository.py",
+    "campusflow/service.py",
+    "tests/product/test_service.py"
+  ],
+  "verification": {
+    "status": "PASS",
+    "tests": 45,
+    "passed": 44,
+    "failed": 0,
+    "xfailed": 1,
+    "lint": "PASS",
+    "secret_scan": "PASS",
+    "tamper_errors": [],
+    "report_file": "05-verification.txt"
+  },
+  "review": {
+    "status": "PASS",
+    "must_fix": 0,
+    "should_fix": 0
+  },
+  "security": {
+    "status": "PASS",
+    "high": 0,
+    "medium": 0
+  },
+  "iterations": 1,
+  "verify_retries": 0,
+  "human_interventions": 3,
+  "evidence": {
+    "status": "CONSOLIDATED",
+    "summary": "12-evidence-summary.md",
+    "traceability": "traceability.md",
+    "run_summary": "factory-run.json"
+  },
+  "human_gates": {
+    "product_owner": "MODIFIED",
+    "tech_lead": "APPROVED",
+    "reviewer": "APPROVED",
+    "release_manager": "APPROVED"
+  },
+  "artifacts": [
+    "00-change-request.md",
+    "01-intake-report.md",
+    "02-plan.md",
+    "04-coder-report.md",
+    "04-git.diff",
+    "04b-test-analysis.md",
+    "05-verification.txt",
+    "06-review-report.md",
+    "07-security-report.md",
+    "07-security-scans.json",
+    "08-human-review-decisions.md",
+    "09-evidence-consolidation.md",
+    "12-evidence-summary.md",
+    "context-trace.json",
+    "factory-run.json",
+    "factory-state.json",
+    "human-plan-decision.json",
+    "human-requirements-decision.json",
+    "human-review-decision.json",
+    "traceability.md"
+  ],
+  "decision_log": [
+    {
+      "change_id": "CR-001",
+      "gate": "requirements",
+      "decision": "MODIFIED",
+      "reason": "Acepto el intake. CR-001 cambia AC-03.3 intencionalmente (lleno -> WAITLISTED en vez de rechazo).\r\nReglas: (1) API responde 201 con status ACTIVE o WAITLISTED; ya no 409 por capacidad.\r\n(2) Un usuario WAITLISTED puede cancelar; eso no promueve a nadie.\r\n(3) Waitlist sin l\u00edmite.\r\nFuera de alcance: duplicados (CR-003) y promoci\u00f3n al cambiar capacidad.",
+      "recorded_by": "Monserrat",
+      "role": "Product Owner",
+      "recorded_at": "2026-11-18T22:11:24.770660+00:00"
+    },
+    {
+      "change_id": "CR-001",
+      "gate": "plan",
+      "decision": "APPROVED",
+      "reason": "Plan TASK-01..TASK-05 cumple arquitectura API->Service->Repository y reglas aprobadas por PO (201 ACTIVE/WAITLISTED, FIFO, sin limite).",
+      "recorded_by": "Ashley",
+      "role": "Tech Lead",
+      "recorded_at": "2026-11-30T19:43:48.962177+00:00"
+    },
+    {
+      "change_id": "CR-001",
+      "gate": "review",
+      "decision": "APPROVED",
+      "reason": "Verificacion determinista PASS (44 passed, 1 xfailed, ruff, secret_scan, semgrep, pip-audit); ReviewerAgent y SecurityAgent PASS sin hallazgos bloqueantes.",
+      "recorded_by": "Osmar",
+      "role": "Human Reviewer",
+      "recorded_at": "2026-11-30T20:02:00.667551+00:00",
+      "finding_decisions": []
+    },
+    {
+      "change_id": "CR-001",
+      "gate": "release",
+      "decision": "APPROVED",
+      "reason": "Evidencia completa consolidada: 44 passed, 0 failed, ruff/secret_scan/semgrep/pip-audit PASS, traceability.md y factory-run.json verificados. READY FOR HUMAN MERGE.",
+      "recorded_by": "Monserrat",
+      "role": "Release Manager",
+      "recorded_at": "2026-11-30T20:20:47.259325+00:00"
+    }
+  ]
+}
