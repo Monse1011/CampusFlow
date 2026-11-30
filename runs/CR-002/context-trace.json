@@ -1,0 +1,339 @@
+[
+  {
+    "agent": "IntakeAgent",
+    "model": "gemini-3.5-flash-lite",
+    "tool_calls": [
+      {
+        "tool": "list_repo_files",
+        "args": {}
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "docs/REPO_MAP.md"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "docs/REQUIREMENTS.md"
+        }
+      },
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "modify"
+        }
+      },
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "update"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "change_requests/CR-002-authorization.md"
+        }
+      }
+    ]
+  },
+  {
+    "agent": "PlannerAgent",
+    "model": "gemini-3.5-flash-lite",
+    "tool_calls": [
+      {
+        "tool": "list_repo_files",
+        "args": {}
+      },
+      {
+        "tool": "search_repo_files",
+        "args": {
+          "query": "update_event"
+        }
+      },
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "update_event"
+        }
+      },
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "AuthorizationError"
+        }
+      },
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "class CampusFlowService"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "campusflow/errors.py"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "campusflow/service.py"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "campusflow/api.py"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "campusflow/repository.py"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "tests/product/test_service.py"
+        }
+      }
+    ]
+  },
+  {
+    "agent": "CoderAgent",
+    "model": "gemini-3.5-flash-lite",
+    "tool_calls": [
+      {
+        "tool": "run_baseline_verification",
+        "args": {}
+      },
+      {
+        "tool": "write_product_file",
+        "args": {
+          "content": "class CampusFlowError(Exception):\n    \"\"\"Base product error.\"\"\"\n\n\nclass InvalidEventError(CampusFlowError):\n    pass\n\n\nclass EventNotFoundError(CampusFlowError):\n    pass\n\n\nclass CapacityReachedError(CampusFlowError):\n    pass\n\n\nclass RegistrationNotFoundError(CampusFlowError):\n    pass\n\n\nclass AlreadyRegisteredError(CampusFlowError):\n    pass\n\n\nclass AuthorizationError(CampusFlowError):\n    pass\n",
+          "relative_path": "campusflow/errors.py"
+        }
+      },
+      {
+        "tool": "edit_product_file",
+        "args": {
+          "relative_path": "campusflow/repository.py",
+          "old_text": "    def create_event(self, title: str, capacity: int, owner_id: str) -> Event:\n        cursor = self.connection.execute(\n            \"INSERT INTO events(title, capacity, owner_id) VALUES (?, ?, ?)\",\n            (title, capacity, owner_id),\n        )\n        self.connection.commit()\n        return Event(int(cursor.lastrowid), title, capacity, owner_id)\n\n    def get_event(self, event_id: int) -> Event | None:",
+          "new_text": "    def create_event(self, title: str, capacity: int, owner_id: str) -> Event:\n        cursor = self.connection.execute(\n            \"INSERT INTO events(title, capacity, owner_id) VALUES (?, ?, ?)\",\n            (title, capacity, owner_id),\n        )\n        self.connection.commit()\n        return Event(int(cursor.lastrowid), title, capacity, owner_id)\n\n    def update_event(self, event_id: int, title: str, capacity: int) -> Event | None:\n        cursor = self.connection.execute(\n            \"UPDATE events SET title = ?, capacity = ? WHERE id = ?\",\n            (title, capacity, event_id),\n        )\n        self.connection.commit()\n        if cursor.rowcount == 0:\n            return None\n        return self.get_event(event_id)\n\n    def get_event(self, event_id: int) -> Event | None:"
+        }
+      },
+      {
+        "tool": "edit_product_file",
+        "args": {
+          "old_text": "from .errors import (\n    AlreadyRegisteredError,\n    EventNotFoundError,\n    InvalidEventError,\n    RegistrationNotFoundError,\n)",
+          "new_text": "from .errors import (\n    AlreadyRegisteredError,\n    AuthorizationError,\n    EventNotFoundError,\n    InvalidEventError,\n    RegistrationNotFoundError,\n)",
+          "relative_path": "campusflow/service.py"
+        }
+      },
+      {
+        "tool": "edit_product_file",
+        "args": {
+          "new_text": "    def create_event(self, title: str, capacity: int, owner_id: str):\n        if not title.strip():\n            raise InvalidEventError(\"title is required\")\n        if capacity <= 0:\n            raise InvalidEventError(\"capacity must be greater than zero\")\n        if not owner_id.strip():\n            raise InvalidEventError(\"owner_id is required\")\n        return self.repository.create_event(title.strip(), capacity, owner_id.strip())\n\n    def update_event(\n        self,\n        event_id: int,\n        title: str,\n        capacity: int,\n        actor_id: str | None,\n        actor_role: str = \"STUDENT\",\n    ):\n        event = self.repository.get_event(event_id)\n        if event is None:\n            raise EventNotFoundError(f\"event {event_id} not found\")\n\n        if not actor_id or not actor_id.strip():\n            raise AuthorizationError(\"actor_id is required for authorization\")\n\n        is_admin = actor_role and actor_role.strip().upper() == \"ADMIN\"\n        is_owner = actor_id == event.owner_id\n\n        if not (is_admin or is_owner):\n            raise AuthorizationError(\n                f\"user {actor_id!r} is not authorized to modify event {event_id}\"\n            )\n\n        if not title.strip():\n            raise InvalidEventError(\"title is required\")\n        if capacity <= 0:\n            raise InvalidEventError(\"capacity must be greater than zero\")\n\n        active_registrations = self.repository.count_active_registrations(event_id)\n        if capacity < active_registrations:\n            raise InvalidEventError(\n                f\"capacity cannot be less than active registrations ({active_registrations})\"\n            )\n\n        updated = self.repository.update_event(event_id, title.strip(), capacity)\n        if updated is None:\n            raise EventNotFoundError(f\"event {event_id} not found\")\n        return updated\n\n    def list_events(self):",
+          "old_text": "    def create_event(self, title: str, capacity: int, owner_id: str):\n        if not title.strip():\n            raise InvalidEventError(\"title is required\")\n        if capacity <= 0:\n            raise InvalidEventError(\"capacity must be greater than zero\")\n        if not owner_id.strip():\n            raise InvalidEventError(\"owner_id is required\")\n        return self.repository.create_event(title.strip(), capacity, owner_id.strip())\n\n    def list_events(self):",
+          "relative_path": "campusflow/service.py"
+        }
+      },
+      {
+        "tool": "edit_product_file",
+        "args": {
+          "relative_path": "campusflow/api.py",
+          "new_text": "from fastapi import FastAPI, Header, HTTPException\nfrom pydantic import BaseModel, Field\n\nfrom .errors import (\n    AlreadyRegisteredError,\n    AuthorizationError,\n    CampusFlowError,\n    EventNotFoundError,\n    InvalidEventError,\n    RegistrationNotFoundError,\n)",
+          "old_text": "from fastapi import FastAPI, HTTPException\nfrom pydantic import BaseModel, Field\n\nfrom .errors import (\n    AlreadyRegisteredError,\n    CampusFlowError,\n    EventNotFoundError,\n    RegistrationNotFoundError,\n)"
+        }
+      },
+      {
+        "tool": "edit_product_file",
+        "args": {
+          "relative_path": "campusflow/api.py",
+          "old_text": "class EventCreate(BaseModel):\n    title: str\n    capacity: int = Field(gt=0)\n    owner_id: str\n\n\nclass RegistrationCreate(BaseModel):",
+          "new_text": "class EventCreate(BaseModel):\n    title: str\n    capacity: int = Field(gt=0)\n    owner_id: str\n\n\nclass EventUpdate(BaseModel):\n    title: str\n    capacity: int = Field(gt=0)\n\n\nclass RegistrationCreate(BaseModel):"
+        }
+      },
+      {
+        "tool": "edit_product_file",
+        "args": {
+          "new_text": "@app.post(\"/events\", status_code=201)\ndef create_event(payload: EventCreate):\n    return service.create_event(payload.title, payload.capacity, payload.owner_id)\n\n\n@app.patch(\"/events/{event_id}\")\ndef update_event(\n    event_id: int,\n    payload: EventUpdate,\n    x_user_id: str | None = Header(default=None),\n    x_user_role: str = Header(default=\"STUDENT\"),\n):\n    try:\n        return service.update_event(\n            event_id, payload.title, payload.capacity, x_user_id, x_user_role\n        )\n    except EventNotFoundError as exc:\n        raise HTTPException(404, str(exc)) from exc\n    except AuthorizationError as exc:\n        raise HTTPException(403, str(exc)) from exc\n    except InvalidEventError as exc:\n        raise HTTPException(400, str(exc)) from exc\n    except CampusFlowError as exc:\n        raise HTTPException(400, str(exc)) from exc\n\n\n@app.post(\"/events/{event_id}/registrations\", status_code=201)",
+          "old_text": "@app.post(\"/events\", status_code=201)\ndef create_event(payload: EventCreate):\n    return service.create_event(payload.title, payload.capacity, payload.owner_id)\n\n\n@app.post(\"/events/{event_id}/registrations\", status_code=201)",
+          "relative_path": "campusflow/api.py"
+        }
+      },
+      {
+        "tool": "write_product_file",
+        "args": {
+          "relative_path": "tests/product/test_cr_002_authorization.py",
+          "content": "from fastapi.testclient import TestClient\nimport pytest\n\nfrom campusflow.api import app\nfrom campusflow.errors import AuthorizationError, EventNotFoundError, InvalidEventError\nfrom campusflow.repository import SQLiteCampusFlowRepository\nfrom campusflow.service import CampusFlowService\n\n\n@pytest.fixture\ndef service():\n    return CampusFlowService(SQLiteCampusFlowRepository())\n\n\n@pytest.fixture\ndef client():\n    return TestClient(app)\n\n\ndef test_owner_can_modify_own_event(service):\n    event = service.create_event(\"Original Title\", 10, \"owner-1\")\n    updated = service.update_event(\n        event.id, \"Updated Title\", 15, actor_id=\"owner-1\", actor_role=\"STUDENT\"\n    )\n    assert updated.title == \"Updated Title\"\n    assert updated.capacity == 15\n    assert updated.owner_id == \"owner-1\"\n\n\ndef test_administrator_can_modify_any_event(service):\n    event = service.create_event(\"Original Title\", 10, \"owner-1\")\n    updated = service.update_event(\n        event.id, \"Admin Modified\", 20, actor_id=\"admin-99\", actor_role=\"ADMIN\"\n    )\n    assert updated.title == \"Admin Modified\"\n    assert updated.capacity == 20\n\n\ndef test_normal_user_receives_authorization_failure_when_modifying_others_event(service):\n    event = service.create_event(\"Original Title\", 10, \"owner-1\")\n    with pytest.raises(AuthorizationError):\n        service.update_event(\n            event.id, \"Hacked Title\", 50, actor_id=\"other-user\", actor_role=\"STUDENT\"\n        )\n\n\ndef test_missing_or_empty_actor_id_raises_authorization_error(service):\n    event = service.create_event(\"Original Title\", 10, \"owner-1\")\n    with pytest.raises(AuthorizationError):\n        service.update_event(\n            event.id, \"New Title\", 10, actor_id=\"\", actor_role=\"STUDENT\"\n        )\n    with pytest.raises(AuthorizationError):\n        service.update_event(\n            event.id, \"New Title\", 10, actor_id=None, actor_role=\"ADMIN\"\n        )\n\n\ndef test_update_event_validations(service):\n    event = service.create_event(\"Original Title\", 5, \"owner-1\")\n    service.register(event.id, \"student-1\")\n    service.register(event.id, \"student-2\")\n\n    # Empty title\n    with pytest.raises(InvalidEventError):\n        service.update_event(event.id, \"\", 5, actor_id=\"owner-1\")\n\n    # Capacity zero or negative\n    with pytest.raises(InvalidEventError):\n        service.update_event(event.id, \"Title\", 0, actor_id=\"owner-1\")\n\n    # Capacity less than active registrations (2 active)\n    with pytest.raises(InvalidEventError):\n        service.update_event(event.id, \"Title\", 1, actor_id=\"owner-1\")\n\n    # Capacity equal or greater than active registrations succeeds\n    updated = service.update_event(event.id, \"Title\", 2, actor_id=\"owner-1\")\n    assert updated.capacity == 2\n\n\ndef test_update_nonexistent_event_raises_not_found(service):\n    with pytest.raises(EventNotFoundError):\n        service.update_event(999, \"Title\", 10, actor_id=\"owner-1\")\n\n\ndef test_api_patch_event_success_owner(client):\n    res = client.post(\n        \"/events\",\n        json={\"title\": \"Meetup\", \"capacity\": 10, \"owner_id\": \"alice\"},\n    )\n    event_id = res.json()[\"id\"]\n\n    patch_res = client.patch(\n        f\"/events/{event_id}\",\n        json={\"title\": \"Alice Meetup\", \"capacity\": 12},\n        headers={\"X-User-Id\": \"alice\", \"X-User-Role\": \"STUDENT\"},\n    )\n    assert patch_res.status_code == 200\n    assert patch_res.json()[\"title\"] == \"Alice Meetup\"\n    assert patch_res.json()[\"capacity\"] == 12\n\n\ndef test_api_patch_event_success_admin(client):\n    res = client.post(\n        \"/events\",\n        json={\"title\": \"Meetup\", \"capacity\": 10, \"owner_id\": \"alice\"},\n    )\n    event_id = res.json()[\"id\"]\n\n    patch_res = client.patch(\n        f\"/events/{event_id}\",\n        json={\"title\": \"Admin Meetup\", \"capacity\": 20},\n        headers={\"X-User-Id\": \"admin-guy\", \"X-User-Role\": \"ADMIN\"},\n    )\n    assert patch_res.status_code == 200\n    assert patch_res.json()[\"title\"] == \"Admin Meetup\"\n\n\ndef test_api_patch_event_forbidden_normal_user(client):\n    res = client.post(\n        \"/events\",\n        json={\"title\": \"Meetup\", \"capacity\": 10, \"owner_id\": \"alice\"},\n    )\n    event_id = res.json()[\"id\"]\n\n    patch_res = client.patch(\n        f\"/events/{event_id}\",\n        json={\"title\": \"Malicious Update\", \"capacity\": 20},\n        headers={\"X-User-Id\": \"bob\", \"X-User-Role\": \"STUDENT\"},\n    )\n    assert patch_res.status_code == 403\n\n\ndef test_api_patch_event_not_found(client):\n    patch_res = client.patch(\n        \"/events/9999\",\n        json={\"title\": \"Ghost\", \"capacity\": 10},\n        headers={\"X-User-Id\": \"alice\", \"X-User-Role\": \"ADMIN\"},\n    )\n    assert patch_res.status_code == 404\n"
+        }
+      },
+      {
+        "tool": "run_baseline_verification",
+        "args": {}
+      },
+      {
+        "tool": "write_product_file",
+        "args": {
+          "relative_path": "tests/product/test_cr_002_authorization.py",
+          "content": "import pytest\nfrom fastapi.testclient import TestClient\n\nfrom campusflow.api import app\nfrom campusflow.errors import AuthorizationError, EventNotFoundError, InvalidEventError\nfrom campusflow.repository import SQLiteCampusFlowRepository\nfrom campusflow.service import CampusFlowService\n\n\n@pytest.fixture\ndef service():\n    return CampusFlowService(SQLiteCampusFlowRepository())\n\n\n@pytest.fixture\ndef client():\n    return TestClient(app)\n\n\ndef test_owner_can_modify_own_event(service):\n    event = service.create_event(\"Original Title\", 10, \"owner-1\")\n    updated = service.update_event(\n        event.id, \"Updated Title\", 15, actor_id=\"owner-1\", actor_role=\"STUDENT\"\n    )\n    assert updated.title == \"Updated Title\"\n    assert updated.capacity == 15\n    assert updated.owner_id == \"owner-1\"\n\n\ndef test_administrator_can_modify_any_event(service):\n    event = service.create_event(\"Original Title\", 10, \"owner-1\")\n    updated = service.update_event(\n        event.id, \"Admin Modified\", 20, actor_id=\"admin-99\", actor_role=\"ADMIN\"\n    )\n    assert updated.title == \"Admin Modified\"\n    assert updated.capacity == 20\n\n\ndef test_normal_user_receives_authorization_failure_when_modifying_others_event(service):\n    event = service.create_event(\"Original Title\", 10, \"owner-1\")\n    with pytest.raises(AuthorizationError):\n        service.update_event(\n            event.id, \"Hacked Title\", 50, actor_id=\"other-user\", actor_role=\"STUDENT\"\n        )\n\n\ndef test_missing_or_empty_actor_id_raises_authorization_error(service):\n    event = service.create_event(\"Original Title\", 10, \"owner-1\")\n    with pytest.raises(AuthorizationError):\n        service.update_event(\n            event.id, \"New Title\", 10, actor_id=\"\", actor_role=\"STUDENT\"\n        )\n    with pytest.raises(AuthorizationError):\n        service.update_event(\n            event.id, \"New Title\", 10, actor_id=None, actor_role=\"ADMIN\"\n        )\n\n\ndef test_update_event_validations(service):\n    event = service.create_event(\"Original Title\", 5, \"owner-1\")\n    service.register(event.id, \"student-1\")\n    service.register(event.id, \"student-2\")\n\n    # Empty title\n    with pytest.raises(InvalidEventError):\n        service.update_event(event.id, \"\", 5, actor_id=\"owner-1\")\n\n    # Capacity zero or negative\n    with pytest.raises(InvalidEventError):\n        service.update_event(event.id, \"Title\", 0, actor_id=\"owner-1\")\n\n    # Capacity less than active registrations (2 active)\n    with pytest.raises(InvalidEventError):\n        service.update_event(event.id, \"Title\", 1, actor_id=\"owner-1\")\n\n    # Capacity equal or greater than active registrations succeeds\n    updated = service.update_event(event.id, \"Title\", 2, actor_id=\"owner-1\")\n    assert updated.capacity == 2\n\n\ndef test_update_nonexistent_event_raises_not_found(service):\n    with pytest.raises(EventNotFoundError):\n        service.update_event(999, \"Title\", 10, actor_id=\"owner-1\")\n\n\ndef test_api_patch_event_success_owner(client):\n    res = client.post(\n        \"/events\",\n        json={\"title\": \"Meetup\", \"capacity\": 10, \"owner_id\": \"alice\"},\n    )\n    event_id = res.json()[\"id\"]\n\n    patch_res = client.patch(\n        f\"/events/{event_id}\",\n        json={\"title\": \"Alice Meetup\", \"capacity\": 12},\n        headers={\"X-User-Id\": \"alice\", \"X-User-Role\": \"STUDENT\"},\n    )\n    assert patch_res.status_code == 200\n    assert patch_res.json()[\"title\"] == \"Alice Meetup\"\n    assert patch_res.json()[\"capacity\"] == 12\n\n\ndef test_api_patch_event_success_admin(client):\n    res = client.post(\n        \"/events\",\n        json={\"title\": \"Meetup\", \"capacity\": 10, \"owner_id\": \"alice\"},\n    )\n    event_id = res.json()[\"id\"]\n\n    patch_res = client.patch(\n        f\"/events/{event_id}\",\n        json={\"title\": \"Admin Meetup\", \"capacity\": 20},\n        headers={\"X-User-Id\": \"admin-guy\", \"X-User-Role\": \"ADMIN\"},\n    )\n    assert patch_res.status_code == 200\n    assert patch_res.json()[\"title\"] == \"Admin Meetup\"\n\n\ndef test_api_patch_event_forbidden_normal_user(client):\n    res = client.post(\n        \"/events\",\n        json={\"title\": \"Meetup\", \"capacity\": 10, \"owner_id\": \"alice\"},\n    )\n    event_id = res.json()[\"id\"]\n\n    patch_res = client.patch(\n        f\"/events/{event_id}\",\n        json={\"title\": \"Malicious Update\", \"capacity\": 20},\n        headers={\"X-User-Id\": \"bob\", \"X-User-Role\": \"STUDENT\"},\n    )\n    assert patch_res.status_code == 403\n\n\ndef test_api_patch_event_not_found(client):\n    patch_res = client.patch(\n        \"/events/9999\",\n        json={\"title\": \"Ghost\", \"capacity\": 10},\n        headers={\"X-User-Id\": \"alice\", \"X-User-Role\": \"ADMIN\"},\n    )\n    assert patch_res.status_code == 404\n"
+        }
+      },
+      {
+        "tool": "run_baseline_verification",
+        "args": {}
+      },
+      {
+        "tool": "inspect_git_diff",
+        "args": {}
+      }
+    ]
+  },
+  {
+    "agent": "TestAnalystAgent",
+    "model": "gemini-3.5-flash-lite",
+    "tool_calls": [
+      {
+        "tool": "list_repo_files",
+        "args": {}
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "tests/product/test_cr_002_authorization.py"
+        }
+      },
+      {
+        "tool": "inspect_git_diff",
+        "args": {}
+      },
+      {
+        "tool": "run_baseline_verification",
+        "args": {}
+      }
+    ]
+  },
+  {
+    "agent": "ReviewerAgent",
+    "model": "gemini-3.5-flash-lite",
+    "tool_calls": [
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "test_cr_002"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "tests/product/test_cr_002_authorization.py"
+        }
+      },
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "REQUIREMENTS.md"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "docs/REQUIREMENTS.md"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "docs/SPEC.md"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "docs/ARCHITECTURE.md"
+        }
+      },
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "update_event"
+        }
+      }
+    ]
+  },
+  {
+    "agent": "SecurityAgent",
+    "model": "gemini-3.1-flash-lite-preview",
+    "tool_calls": [
+      {
+        "tool": "read_security_scan_summary",
+        "args": {
+          "change_id": "CR-002"
+        }
+      },
+      {
+        "tool": "inspect_git_diff",
+        "args": {
+          "base_ref": "main"
+        }
+      },
+      {
+        "tool": "search_repo_text",
+        "args": {
+          "query": "class TestAuthorization"
+        }
+      },
+      {
+        "tool": "list_repo_files",
+        "args": {
+          "prefix": "tests/product/"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "tests/product/test_cr_002_authorization.py"
+        }
+      }
+    ]
+  },
+  {
+    "agent": "EvidenceAgent",
+    "model": "gemini-3.5-flash-lite",
+    "tool_calls": [
+      {
+        "tool": "list_repo_files",
+        "args": {
+          "prefix": "runs/"
+        }
+      },
+      {
+        "tool": "read_repo_file",
+        "args": {
+          "relative_path": "runs/CR-002/00-change-request.md"
+        }
+      },
+      {
+        "tool": "write_run_evidence",
+        "args": {
+          "change_id": "CR-002",
+          "filename": "09-evidence-consolidation.md",
+          "content": "# Evidence Consolidation \u2014 CR-002: Event Modification Authorization\n\n## 1. Requirement Coverage\n- **AC-CR002.1 (Owner can modify own event)**: Covered and verified via `tests/product/test_cr_002_authorization.py` (`test_owner_can_modify_own_event` and `test_api_patch_event_success_owner`).\n- **AC-CR002.2 (Administrator can modify any event)**: Covered and verified via `tests/product/test_cr_002_authorization.py` (`test_administrator_can_modify_any_event` and `test_api_patch_event_success_admin`).\n- **AC-CR002.3 (Another normal user receives clear authorization failure)**: Covered and verified via `tests/product/test_cr_002_authorization.py` (`test_normal_user_receives_authorization_failure_when_modifying_others_event` raising `AuthorizationError`, and `test_api_patch_event_forbidden_normal_user` returning HTTP 403 Forbidden).\n- **AC-CR002.4 (Authorization is enforced in Service, not only API)**: Covered and verified in `campusflow/service.py` where `CampusFlowService.update_event` independently verifies ownership and administrator role against database records (`event.owner_id`).\n\n## 2. Verification Summary\n- **Pytest**: 58 passed successfully (`returncode=0`).\n- **Ruff Linter**: All checks passed (`returncode=0`).\n- **Secret Scan**: 105 tracked files scanned, 0 findings (`ok=True`).\n- **Anti-Tampering / Verification Gate**: PASS.\n\n## 3. Review & Security Findings\n- **Review Report**: PASS (0 MUST FIX, 0 SHOULD FIX, 0 OPTIONAL). Dependency direction `API -> Service -> Repository` respected; input validation enforced (title non-empty, capacity > 0, capacity >= active registrations); no client trust on owner ID.\n- **Security Report**: PASS. Proper authorization checks in `service.py`, robust validations, zero vulnerability findings in scanners.\n\n## 4. Human Decisions\n- **Human Reviewer**: Ashley\n- **Decision**: APPROVED (`GATE_DECISION: APPROVED`)\n- **Reasoning**: Deterministic verification PASS (58 passed), authorization in Service verified against stored owner, Reviewer and Security agents PASS with zero findings.\n\n## 5. Remaining Risk\n- None identified for CR-002.\n\n## 6. Recommendation\n- **Recommendation**: READY\n"
+        }
+      },
+      {
+        "tool": "write_run_evidence",
+        "args": {
+          "filename": "12-evidence-summary.md",
+          "change_id": "CR-002",
+          "content": "# Evidence Summary \u2014 CR-002: Event Modification Authorization\n\n- **Change ID**: CR-002\n- **Title**: Event Modification Authorization\n- **Requirement Coverage**: Complete (AC-CR002.1 through AC-CR002.4 fully covered and verified).\n- **Verification Status**: PASS (58 tests passed, ruff clean, secret scan 0 findings).\n- **Review Status**: PASS (0 findings).\n- **Security Status**: PASS (0 findings).\n- **Human Approval**: APPROVED by Ashley (`runs/CR-002/08-human-review-decisions.md`).\n- **Recommendation**: READY\n"
+        }
+      }
+    ]
+  }
+]

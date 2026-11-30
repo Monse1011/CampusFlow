@@ -1,0 +1,156 @@
+# git status
+ M campusflow/api.py
+ M campusflow/errors.py
+ M campusflow/repository.py
+ M campusflow/service.py
+?? tests/product/test_cr_002_authorization.py
+
+# git diff
+diff --git a/campusflow/api.py b/campusflow/api.py
+index 6428b70..1c32edf 100644
+--- a/campusflow/api.py
++++ b/campusflow/api.py
+@@ -1,10 +1,12 @@
+-from fastapi import FastAPI, HTTPException
++from fastapi import FastAPI, Header, HTTPException
+ from pydantic import BaseModel, Field
+ 
+ from .errors import (
+     AlreadyRegisteredError,
++    AuthorizationError,
+     CampusFlowError,
+     EventNotFoundError,
++    InvalidEventError,
+     RegistrationNotFoundError,
+ )
+ from .repository import SQLiteCampusFlowRepository
+@@ -21,6 +23,11 @@ class EventCreate(BaseModel):
+     owner_id: str
+ 
+ 
++class EventUpdate(BaseModel):
++    title: str
++    capacity: int = Field(gt=0)
++
++
+ class RegistrationCreate(BaseModel):
+     user_id: str
+ 
+@@ -35,6 +42,27 @@ def create_event(payload: EventCreate):
+     return service.create_event(payload.title, payload.capacity, payload.owner_id)
+ 
+ 
++@app.patch("/events/{event_id}")
++def update_event(
++    event_id: int,
++    payload: EventUpdate,
++    x_user_id: str | None = Header(default=None),
++    x_user_role: str = Header(default="STUDENT"),
++):
++    try:
++        return service.update_event(
++            event_id, payload.title, payload.capacity, x_user_id, x_user_role
++        )
++    except EventNotFoundError as exc:
++        raise HTTPException(404, str(exc)) from exc
++    except AuthorizationError as exc:
++        raise HTTPException(403, str(exc)) from exc
++    except InvalidEventError as exc:
++        raise HTTPException(400, str(exc)) from exc
++    except CampusFlowError as exc:
++        raise HTTPException(400, str(exc)) from exc
++
++
+ @app.post("/events/{event_id}/registrations", status_code=201)
+ def register(event_id: int, payload: RegistrationCreate):
+     try:
+diff --git a/campusflow/errors.py b/campusflow/errors.py
+index 6dd80e1..0571f1b 100644
+--- a/campusflow/errors.py
++++ b/campusflow/errors.py
+@@ -20,3 +20,7 @@ class RegistrationNotFoundError(CampusFlowError):
+ 
+ class AlreadyRegisteredError(CampusFlowError):
+     pass
++
++
++class AuthorizationError(CampusFlowError):
++    pass
+diff --git a/campusflow/repository.py b/campusflow/repository.py
+index 8defc72..503ff5f 100644
+--- a/campusflow/repository.py
++++ b/campusflow/repository.py
+@@ -41,6 +41,16 @@ class SQLiteCampusFlowRepository:
+         self.connection.commit()
+         return Event(int(cursor.lastrowid), title, capacity, owner_id)
+ 
++    def update_event(self, event_id: int, title: str, capacity: int) -> Event | None:
++        cursor = self.connection.execute(
++            "UPDATE events SET title = ?, capacity = ? WHERE id = ?",
++            (title, capacity, event_id),
++        )
++        self.connection.commit()
++        if cursor.rowcount == 0:
++            return None
++        return self.get_event(event_id)
++
+     def get_event(self, event_id: int) -> Event | None:
+         row = self.connection.execute(
+             "SELECT id, title, capacity, owner_id FROM events WHERE id = ?", (event_id,)
+diff --git a/campusflow/service.py b/campusflow/service.py
+index bb75bdc..1fd6674 100644
+--- a/campusflow/service.py
++++ b/campusflow/service.py
+@@ -1,5 +1,6 @@
+ from .errors import (
+     AlreadyRegisteredError,
++    AuthorizationError,
+     EventNotFoundError,
+     InvalidEventError,
+     RegistrationNotFoundError,
+@@ -20,6 +21,45 @@ class CampusFlowService:
+             raise InvalidEventError("owner_id is required")
+         return self.repository.create_event(title.strip(), capacity, owner_id.strip())
+ 
++    def update_event(
++        self,
++        event_id: int,
++        title: str,
++        capacity: int,
++        actor_id: str | None,
++        actor_role: str = "STUDENT",
++    ):
++        event = self.repository.get_event(event_id)
++        if event is None:
++            raise EventNotFoundError(f"event {event_id} not found")
++
++        if not actor_id or not actor_id.strip():
++            raise AuthorizationError("actor_id is required for authorization")
++
++        is_admin = actor_role and actor_role.strip().upper() == "ADMIN"
++        is_owner = actor_id == event.owner_id
++
++        if not (is_admin or is_owner):
++            raise AuthorizationError(
++                f"user {actor_id!r} is not authorized to modify event {event_id}"
++            )
++
++        if not title.strip():
++            raise InvalidEventError("title is required")
++        if capacity <= 0:
++            raise InvalidEventError("capacity must be greater than zero")
++
++        active_registrations = self.repository.count_active_registrations(event_id)
++        if capacity < active_registrations:
++            raise InvalidEventError(
++                f"capacity cannot be less than active registrations ({active_registrations})"
++            )
++
++        updated = self.repository.update_event(event_id, title.strip(), capacity)
++        if updated is None:
++            raise EventNotFoundError(f"event {event_id} not found")
++        return updated
++
+     def list_events(self):
+         return self.repository.list_events()
+ 

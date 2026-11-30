@@ -1,0 +1,25 @@
+{
+  "blocking": false,
+  "high": 0,
+  "medium": 0,
+  "secrets": {
+    "ok": true,
+    "scanned_files": 105,
+    "findings": []
+  },
+  "semgrep": {
+    "tool": "semgrep",
+    "status": "PASS",
+    "high": 0,
+    "medium": 0,
+    "findings": [],
+    "stderr": ""
+  },
+  "pip_audit": {
+    "tool": "pip-audit",
+    "status": "PASS",
+    "vulnerabilities": 0,
+    "findings": [],
+    "stderr": ""
+  }
+}

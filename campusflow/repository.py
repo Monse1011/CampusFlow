@@ -41,6 +41,16 @@ class SQLiteCampusFlowRepository:
         self.connection.commit()
         return Event(int(cursor.lastrowid), title, capacity, owner_id)
 
+    def update_event(self, event_id: int, title: str, capacity: int) -> Event | None:
+        cursor = self.connection.execute(
+            "UPDATE events SET title = ?, capacity = ? WHERE id = ?",
+            (title, capacity, event_id),
+        )
+        self.connection.commit()
+        if cursor.rowcount == 0:
+            return None
+        return self.get_event(event_id)
+
     def get_event(self, event_id: int) -> Event | None:
         row = self.connection.execute(
             "SELECT id, title, capacity, owner_id FROM events WHERE id = ?", (event_id,)

@@ -1,0 +1,9 @@
+{
+  "change_id": "CR-002",
+  "gate": "requirements",
+  "decision": "MODIFIED",
+  "reason": "Definir update_event(event_id, title, capacity, actor_id, actor_role='STUDENT') en CampusFlowService y PATCH /events/{event_id} (headers X-User-Id y X-User-Role, o campos equivalentes). Regla en Service: consultar event.owner_id almacenado en DB (nunca confiar en owner_id del cliente); permitir solo si actor_id no vacio y (actor_id == event.owner_id o actor_role.upper() == 'ADMIN'); si no, lanzar AuthorizationError (403 en API) sin modificacion parcial. Validar title no vacio y capacity > 0 (y >= registros activos).",
+  "recorded_by": "Osmar",
+  "role": "Product Owner",
+  "recorded_at": "2026-11-30T20:27:33.576655+00:00"
+}

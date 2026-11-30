@@ -1,5 +1,6 @@
 from .errors import (
     AlreadyRegisteredError,
+    AuthorizationError,
     EventNotFoundError,
     InvalidEventError,
     RegistrationNotFoundError,
@@ -19,6 +20,45 @@ class CampusFlowService:
         if not owner_id.strip():
             raise InvalidEventError("owner_id is required")
         return self.repository.create_event(title.strip(), capacity, owner_id.strip())
+
+    def update_event(
+        self,
+        event_id: int,
+        title: str,
+        capacity: int,
+        actor_id: str | None,
+        actor_role: str = "STUDENT",
+    ):
+        event = self.repository.get_event(event_id)
+        if event is None:
+            raise EventNotFoundError(f"event {event_id} not found")
+
+        if not actor_id or not actor_id.strip():
+            raise AuthorizationError("actor_id is required for authorization")
+
+        is_admin = actor_role and actor_role.strip().upper() == "ADMIN"
+        is_owner = actor_id == event.owner_id
+
+        if not (is_admin or is_owner):
+            raise AuthorizationError(
+                f"user {actor_id!r} is not authorized to modify event {event_id}"
+            )
+
+        if not title.strip():
+            raise InvalidEventError("title is required")
+        if capacity <= 0:
+            raise InvalidEventError("capacity must be greater than zero")
+
+        active_registrations = self.repository.count_active_registrations(event_id)
+        if capacity < active_registrations:
+            raise InvalidEventError(
+                f"capacity cannot be less than active registrations ({active_registrations})"
+            )
+
+        updated = self.repository.update_event(event_id, title.strip(), capacity)
+        if updated is None:
+            raise EventNotFoundError(f"event {event_id} not found")
+        return updated
 
     def list_events(self):
         return self.repository.list_events()

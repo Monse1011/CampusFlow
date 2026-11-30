@@ -1,0 +1,9 @@
+{
+  "change_id": "CR-002",
+  "gate": "plan",
+  "decision": "APPROVED",
+  "reason": "Plan TASK-01..TASK-04 respeta API->Service->Repository, autorizacion en CampusFlowService.update_event sin confiar en owner_id del cliente, HTTP 403 y tests positivos/negativos.",
+  "recorded_by": "Monserrat",
+  "role": "Tech Lead",
+  "recorded_at": "2026-11-30T20:28:26.994501+00:00"
+}

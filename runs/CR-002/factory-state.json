@@ -1,0 +1,108 @@
+{
+  "change_id": "CR-002",
+  "created_at": "2026-11-30T20:26:38.438374+00:00",
+  "status": "READY_FOR_HUMAN_MERGE",
+  "human_gates": {
+    "requirements": "MODIFIED",
+    "plan": "APPROVED",
+    "review": "APPROVED",
+    "release": "APPROVED"
+  },
+  "verification": {
+    "status": "PASS",
+    "tests": 58,
+    "passed": 58,
+    "failed": 0,
+    "xfailed": 0,
+    "lint": "PASS",
+    "secret_scan": "PASS",
+    "tamper_errors": [],
+    "report_file": "05-verification.txt"
+  },
+  "review": {
+    "status": "PASS"
+  },
+  "security": {
+    "status": "PASS",
+    "high": 0,
+    "medium": 0
+  },
+  "iterations": 1,
+  "intake": "PROCEED",
+  "decision_log": [
+    {
+      "change_id": "CR-002",
+      "gate": "requirements",
+      "decision": "MODIFIED",
+      "reason": "Definir update_event(event_id, title, capacity, actor_id, actor_role='STUDENT') en CampusFlowService y PATCH /events/{event_id} (headers X-User-Id y X-User-Role, o campos equivalentes). Regla en Service: consultar event.owner_id almacenado en DB (nunca confiar en owner_id del cliente); permitir solo si actor_id no vacio y (actor_id == event.owner_id o actor_role.upper() == 'ADMIN'); si no, lanzar AuthorizationError (403 en API) sin modificacion parcial. Validar title no vacio y capacity > 0 (y >= registros activos).",
+      "recorded_by": "Osmar",
+      "role": "Product Owner",
+      "recorded_at": "2026-11-30T20:27:33.576655+00:00"
+    },
+    {
+      "change_id": "CR-002",
+      "gate": "plan",
+      "decision": "APPROVED",
+      "reason": "Plan TASK-01..TASK-04 respeta API->Service->Repository, autorizacion en CampusFlowService.update_event sin confiar en owner_id del cliente, HTTP 403 y tests positivos/negativos.",
+      "recorded_by": "Monserrat",
+      "role": "Tech Lead",
+      "recorded_at": "2026-11-30T20:28:26.994501+00:00"
+    },
+    {
+      "change_id": "CR-002",
+      "gate": "review",
+      "decision": "APPROVED",
+      "reason": "Verificacion determinista PASS (58 passed), autorizacion en Service verificada contra owner almacenado, ReviewerAgent y SecurityAgent PASS sin hallazgos.",
+      "recorded_by": "Ashley",
+      "role": "Human Reviewer",
+      "recorded_at": "2026-11-30T20:32:36.457049+00:00",
+      "finding_decisions": []
+    },
+    {
+      "change_id": "CR-002",
+      "gate": "release",
+      "decision": "APPROVED",
+      "reason": "CR-002 autorizado, verificado (58 passed), traceability.md y factory-run.json consolidados. READY FOR HUMAN MERGE.",
+      "recorded_by": "Osmar",
+      "role": "Release Manager",
+      "recorded_at": "2026-11-30T20:32:42.889684+00:00"
+    }
+  ],
+  "baseline_snapshot": {
+    "doc_hashes": {
+      "docs/REQUIREMENTS.md": "3bffeeb8a7401028fce4e5206fb62504fe4ba3b6f9e27870019e11996539d300",
+      "docs/SPEC.md": "a852ba8f93e2ba3077b388767fd66f5a537fdf28d35beb7b74435c1f31298033",
+      "docs/ARCHITECTURE.md": "773e559376d836ab456ea0a9ce7daf00108b55fbfabe1ec79b0b0701ba471ad1",
+      "AGENTS.md": "8cac000c96a6e8bd97668e263c56bea664fadfe004b15e23255ae8020c840c17"
+    },
+    "product_tests": {
+      "tests/product/test_cr_001_gaps.py": [
+        "test_cr001_gaps_multiple_promotions_and_edge_cases"
+      ],
+      "tests/product/test_cr_003_gaps.py": [
+        "test_api_duplicate_registration_returns_409"
+      ],
+      "tests/product/test_known_gaps.py": [
+        "test_duplicate_registration_is_rejected"
+      ],
+      "tests/product/test_service.py": [
+        "test_create_and_list_event",
+        "test_event_capacity_must_be_positive",
+        "test_register_when_space_is_available",
+        "test_registration_rejects_unknown_event",
+        "test_registration_waitlists_when_event_is_full",
+        "test_cancel_active_registration_promotes_first_waitlisted",
+        "test_waitlist_fifo_promotion_order",
+        "test_cancel_waitlisted_user_does_not_promote_others",
+        "test_cancel_existing_registration",
+        "test_cancel_missing_registration_is_clear"
+      ]
+    },
+    "xfail_count": 0
+  },
+  "verification_status": "PASS",
+  "verify_retries": 0,
+  "blocking_fixes_pending": [],
+  "fix_phase": "done",
+  "finding_decisions": []
+}
