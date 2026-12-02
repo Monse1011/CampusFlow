@@ -22,7 +22,7 @@ Cada decisión humana se registra con `scripts/approve_gate.py` (nombre + rol + 
 | CR | Product Owner | Tech Lead | Human Reviewer | Release Manager |
 |----|---------------|-----------|----------------|-----------------|
 | CR-001 | Monserrat | Ashley | Osmar | Monserrat |
-| CR-003 | Ashley | Osmar | Monserrat | Ashley |
+| CR-003 / CR-004 | Ashley | Osmar | Monserrat | Ashley |
 | CR-002 / CR-005 | Osmar | Monserrat | Ashley | Osmar |
 | CR sorpresa | Monserrat | Ashley | Osmar | Monserrat |
 
